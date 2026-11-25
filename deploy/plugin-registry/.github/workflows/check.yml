@@ -1,0 +1,71 @@
+name: Check plugins
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # Pyro builds the archives. Pinned to a commit so a plugin check never changes under you.
+  # Switch to the next release tag (for example v0.2.0) once a release has `pyro plugin pack`,
+  # `sign` and `index`, and keep this in step with publish.yml.
+  PYRO_VERSION: 91927998985eab53e78fed56037b3fb490ae970d
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+      - name: Install pyro
+        run: |
+          CGO_ENABLED=0 go install "github.com/codeen15/pyro/cmd/pyro@${PYRO_VERSION}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Find the plugins this pull request changes
+        id: changed
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          names=()
+          for name in $(git diff --name-only "origin/${BASE_REF}...HEAD" -- plugins | awk -F/ 'NF > 2 { print $2 }' | sort -u); do
+            if [ -d "plugins/$name" ]; then names+=("$name"); fi
+          done
+          echo "plugins=${names[*]:-}" >> "$GITHUB_OUTPUT"
+          echo "Changed plugins: ${names[*]:-none}"
+      - name: Version was bumped
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PLUGINS: ${{ steps.changed.outputs.plugins }}
+        run: |
+          set -euo pipefail
+          version_of() { sed -n -E 's/^version:[[:space:]]*//p' | head -n 1 | sed -E 's/[[:space:]]+#.*$//; s/^"(.*)"$/\1/; s/[[:space:]]+$//'; }
+          failed=0
+          for name in $PLUGINS; do
+            new=$(version_of < "plugins/$name/pyro-plugin.yaml")
+            if old=$(git show "origin/${BASE_REF}:plugins/$name/pyro-plugin.yaml" 2>/dev/null); then
+              old=$(printf '%s\n' "$old" | version_of)
+              if [ "$new" = "$old" ]; then
+                echo "::error::plugins/$name changed but its version is still $old; bump 'version' in pyro-plugin.yaml"
+                failed=1
+              fi
+            fi
+          done
+          exit "$failed"
+      - name: Build, pack, install and test
+        # build.sh also fails when plugin.meta.yaml is missing or its author is invalid.
+        env:
+          PLUGINS: ${{ steps.changed.outputs.plugins }}
+        run: |
+          if [ -z "$PLUGINS" ]; then
+            echo "No plugin changed."
+            exit 0
+          fi
+          # shellcheck disable=SC2086
+          scripts/build.sh "$RUNNER_TEMP/dist" $PLUGINS

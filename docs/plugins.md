@@ -333,3 +333,54 @@ Re-run `pyro plugin index` after adding archives; it keeps the order stable, so 
 cleanly in version control. `pyro plugin sign` reads the plugin's name and version from the
 archive; if you change the archive, sign it again (`index` refuses a signature that is for a
 different name or version).
+
+## Publishing to the official catalogue
+The official catalogue is the `codeen15/pyro-plugins` repository. Its CI builds every plugin from
+source, signs the archives and publishes `index.json` to GitHub Pages; Pyro lists those entries
+as `Approved by Pyro`. To add or update a plugin, open a pull request there:
+
+1. Add `plugins/<name>/` with the plugin's `pyro-plugin.yaml` and source (a Go plugin's `go.mod`
+   and code, or a JavaScript plugin's script). The folder name is the plugin's `name`. No built
+   `.wasm` is committed: when the folder has a `go.mod`, the build runs
+   `GOOS=wasip1 GOARCH=wasm go build` to the manifest's `module`.
+2. Add `plugin.meta.yaml` with `author: github:<handle>`. The author is signed into the
+   signature and shown to users; it follows the same rule as `pyro plugin sign --author`
+   (letters, digits and `._:@/+-`, at most 100 characters).
+3. Bump `version` in `pyro-plugin.yaml` when you change an existing plugin. The check fails a
+   changed plugin whose version equals the one on `main`.
+4. Optionally add `test.args`, one line of `pyro plugin test` arguments (for example
+   `--protocol redis --url redis://127.0.0.1:6379 --body PING`), run as part of the build; it
+   must pass without network access.
+
+`scripts/build.sh <out-dir> [plugin...]` in that repository does what the check does: it
+validates `plugin.meta.yaml`, builds, runs `pyro plugin pack`, installs the archive into a
+throwaway plugins folder to prove it loads, and runs `pyro plugin test` when `test.args`
+exists. It stops at the first failing plugin and names it. Reviewers look at the source, the
+reason for every `capabilities.network` entry, and that the title and description match what
+the code does.
+
+## Setting up the catalogue (maintainers)
+`deploy/plugin-registry/` in the Pyro repository is the template for the `pyro-plugins`
+repository: the build script, a `check.yml` (pull requests: build what changed, require a
+version bump and a valid `plugin.meta.yaml`), a `publish.yml` (pushes to `main`: build all,
+sign, index, deploy to Pages), CODEOWNERS, a pull request template and a README. Nothing in it
+runs in the Pyro repository's own CI; GitHub only reads workflows from the root `.github/`.
+
+One-time setup, also in the template's README:
+
+1. Create `codeen15/pyro-plugins` and copy the template's contents into it (including `.github/`).
+2. `PYRO_SIGNING_PASSWORD=<password> pyro plugin keygen --out pyro-plugins`; keep the `.key`
+   file as an offline backup.
+3. Add the repository secrets `PYRO_SIGNING_KEY` (the content of the `.key` file) and
+   `PYRO_SIGNING_PASSWORD`. The publish workflow writes the key to a temporary file with mode
+   0600, signs each archive with `--author` from its `plugin.meta.yaml`, and deletes the file;
+   neither value is printed.
+4. Enable Pages with the GitHub Actions source and run **Publish catalogue** once.
+5. Put the Pages `index.json` URL and the public key into `officialIndexURL` and `officialKeys`
+   in `pkg/engine/plugin/source.go` and release Pyro (see `docs/releasing.md`). Until both are
+   set the official source is inert.
+
+Both workflows install Pyro with `go install github.com/codeen15/pyro/cmd/pyro@$PYRO_VERSION`;
+`PYRO_VERSION` is a commit and should move to the first release tag that includes the plugin
+commands. Since the index is rebuilt from the repository on each push, it lists only the
+current version of each plugin.

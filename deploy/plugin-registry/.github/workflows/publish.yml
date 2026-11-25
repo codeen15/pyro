@@ -1,0 +1,67 @@
+name: Publish catalogue
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  # Pinned to a commit; switch to the next release tag once a release has the plugin commands,
+  # and keep this in step with check.yml.
+  PYRO_VERSION: 91927998985eab53e78fed56037b3fb490ae970d
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+      - name: Install pyro
+        run: |
+          CGO_ENABLED=0 go install "github.com/codeen15/pyro/cmd/pyro@${PYRO_VERSION}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Build every plugin
+        run: scripts/build.sh dist
+      - name: Sign and index
+        env:
+          PYRO_SIGNING_KEY: ${{ secrets.PYRO_SIGNING_KEY }}
+          PYRO_SIGNING_PASSWORD: ${{ secrets.PYRO_SIGNING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keyfile=$(mktemp)
+          trap 'rm -f "$keyfile"' EXIT
+          printf '%s\n' "$PYRO_SIGNING_KEY" > "$keyfile"
+          for dir in plugins/*/; do
+            name=$(basename "$dir")
+            version=$(sed -n -E 's/^version:[[:space:]]*//p' "$dir/pyro-plugin.yaml" | head -n 1 | sed -E 's/[[:space:]]+#.*$//; s/^"(.*)"$/\1/; s/[[:space:]]+$//')
+            author=$(sed -n -E 's/^author:[[:space:]]*//p' "$dir/plugin.meta.yaml" | head -n 1 | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//')
+            pyro plugin sign "dist/$name-$version.pyro-plugin" --key "$keyfile" --author "$author"
+          done
+          pyro plugin index dist
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

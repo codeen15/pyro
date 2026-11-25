@@ -161,6 +161,13 @@ To let people see who published it, sign the archive and list it in a catalogue 
 [Command line](cli.md#signing-and-publishing-a-catalogue) and
 [the reference](../plugins.md#signing-and-running-your-own-catalogue)).
 
+To have your plugin listed in Pyro's official catalogue (shown as **Approved by Pyro**), open a
+pull request on the `codeen15/pyro-plugins` repository: add a `plugins/<name>/` folder with your
+manifest, source and a `plugin.meta.yaml` saying `author: github:<your-handle>`, and bump
+`version` for every later change. Its checks build and install the plugin, and a maintainer
+reviews the source and the permissions it asks for (see
+[the reference](../plugins.md#publishing-to-the-official-catalogue)).
+
 A Go processor, for example:
 
 ```go
