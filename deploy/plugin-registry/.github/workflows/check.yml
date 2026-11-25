@@ -35,6 +35,8 @@ jobs:
         run: |
           set -euo pipefail
           . scripts/lib.sh
+          # Read the diff into a file first: a failing git diff must fail this step.
+          git diff -z --name-only "origin/${BASE_REF}...HEAD" -- plugins > "$RUNNER_TEMP/changed.z"
           names=()
           bad=0
           last=
@@ -54,7 +56,7 @@ jobs:
               continue
             fi
             names+=("$name")
-          done < <(git diff -z --name-only "origin/${BASE_REF}...HEAD" -- plugins)
+          done < "$RUNNER_TEMP/changed.z"
           # Names are validated above, so a space-separated list is safe to pass on.
           echo "plugins=${names[*]:-}" >> "$GITHUB_OUTPUT"
           echo "Changed plugins: ${names[*]:-none}"

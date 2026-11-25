@@ -10,13 +10,15 @@ yaml_scalar() {
 }
 
 # valid_name <name>: what a plugin folder may be called.
+# (A bash regex anchors at the ends of the whole string; grep would match line by line and
+# accept a name with a newline in it.)
 valid_name() {
-  printf '%s' "$1" | grep -Eq '^[a-z0-9][a-z0-9-]{0,62}$'
+  [[ $1 =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]]
 }
 
 # valid_author <author>: the same rule as ValidAuthor in pkg/engine/plugin/sign.go.
 valid_author() {
-  [ -n "$1" ] && [ "${#1}" -le 100 ] && printf '%s' "$1" | grep -Eq '^[A-Za-z0-9._:@/+-]+$'
+  [ "${#1}" -le 100 ] && [[ $1 =~ ^[A-Za-z0-9._:@/+-]+$ ]]
 }
 
 # plugin_manifest_field <plugin> <key> / plugin_meta_field <plugin> <key>: read plugins/<plugin>/.
