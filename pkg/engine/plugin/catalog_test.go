@@ -236,7 +236,7 @@ func TestCatalogFindFailsClosed(t *testing.T) {
 
 	// A higher-priority source is down: refuse rather than fall through.
 	l, err := c.Find(ctx, "tcp", "", "")
-	if err == nil || errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "Broken") {
+	if !errors.Is(err, ErrSourceUnavailable) || errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "Broken") {
 		t.Fatalf("Find = %+v, %v", l, err)
 	}
 	// Naming the source still works.
@@ -245,8 +245,12 @@ func TestCatalogFindFailsClosed(t *testing.T) {
 	}
 	// In no source: not found, naming the source that could not be read.
 	_, err = c.Find(ctx, "missing", "", "")
-	if !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "Broken") {
+	if !errors.Is(err, ErrNotFound) || !errors.Is(err, ErrSourceUnavailable) || !strings.Contains(err.Error(), "Broken") {
 		t.Fatalf("missing = %v", err)
+	}
+	// Naming a source that is down is unavailable too, not a plain not-found.
+	if _, err := c.Find(ctx, "tcp", "", "Broken"); !errors.Is(err, ErrSourceUnavailable) {
+		t.Fatalf("Broken = %v", err)
 	}
 }
 

@@ -204,6 +204,11 @@ func (s *Server) installFromIndex(w http.ResponseWriter, r *http.Request) {
 	cat := s.catalog()
 	// Install what Find returned, never a listing built from the request.
 	l, err := cat.Find(ctx, body.Name, body.Version, body.Source)
+	// A source that couldn't be read is 502 even when nothing was found.
+	if errors.Is(err, plugin.ErrSourceUnavailable) {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
 	if errors.Is(err, plugin.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err.Error())
 		return

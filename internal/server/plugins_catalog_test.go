@@ -253,8 +253,30 @@ func TestAPIInstallFromSourceAndConflict(t *testing.T) {
 	if res, body := do(t, ts, "POST", "/api/v1/plugins/index/install", `{"name":"redis-js"}`, true); res.StatusCode != 201 {
 		t.Fatalf("reinstall: %d %s", res.StatusCode, body)
 	}
-	// And a replace in the body confirms a signer change from there too.
-	do(t, ts, "POST", "/api/v1/plugins/index/install", `{"name":"redis-js","replace":true}`, true)
+}
+
+// A signer change through the catalogue needs confirming, like an upload.
+func TestAPIInstallFromIndexSignerChange(t *testing.T) {
+	srv := catalogueServer(t)
+	a := acme(t, srv)
+	b := a
+	b.Name = "Beta" // same key and index, so a different signer name
+	ts := pluginServer(t, a, b)
+	if res, body := do(t, ts, "POST", "/api/v1/plugins/index/install", `{"name":"redis-js","source":"Acme"}`, true); res.StatusCode != 201 {
+		t.Fatalf("install from Acme: %d %s", res.StatusCode, body)
+	}
+	res, body := do(t, ts, "POST", "/api/v1/plugins/index/install", `{"name":"redis-js","source":"Beta"}`, true)
+	m := decodeBody(t, body)
+	if res.StatusCode != 409 || m["code"] != "signer_changed" || m["from"] != "Signed by Acme" || m["to"] != "Signed by Beta" {
+		t.Fatalf("Beta over Acme: %d %s", res.StatusCode, body)
+	}
+	res, body = do(t, ts, "POST", "/api/v1/plugins/index/install", `{"name":"redis-js","source":"Beta","replace":true}`, true)
+	if res.StatusCode != 201 {
+		t.Fatalf("replace: %d %s", res.StatusCode, body)
+	}
+	if prov, _ := decodeBody(t, body)["provenance"].(map[string]any); prov["signer"] != "Beta" || prov["verified"] != true {
+		t.Fatalf("provenance after replace: %s", body)
+	}
 }
 
 func TestAPIInstallFromIndexErrors(t *testing.T) {
@@ -267,7 +289,9 @@ func TestAPIInstallFromIndexErrors(t *testing.T) {
 	}{
 		{`{"name":"redis-js","source":"Nope"}`, 404},
 		{`{"name":"nothing-here","source":"Acme"}`, 404},
-		{`{"name":"redis-js"}`, 502}, // an earlier source can't be read: fails closed
+		{`{"name":"redis-js"}`, 502},                 // an earlier source can't be read: fails closed
+		{`{"name":"redis-js","source":"Down"}`, 502}, // the named source is down
+		{`{"name":"nothing-here"}`, 502},             // not found, but a source couldn't be read
 		{`{"name":"redis-js","source":"Acme"}`, 201},
 	} {
 		if res, body := do(t, ts, "POST", "/api/v1/plugins/index/install", c.body, true); res.StatusCode != c.want {

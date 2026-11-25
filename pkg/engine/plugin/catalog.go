@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"sort"
@@ -9,6 +10,11 @@ import (
 	"sync"
 	"time"
 )
+
+// ErrSourceUnavailable: a catalogue source needed to answer could not be
+// read. Find's errors match it when a source failed and so the answer can't
+// be trusted (the plugin may have been meant to come from that source).
+var ErrSourceUnavailable = errors.New("plugin source unavailable")
 
 // Provenance records where an installed plugin came from and who vouched for
 // it.
@@ -221,13 +227,13 @@ func (c Catalog) Find(ctx context.Context, name, version, source string) (Listin
 			continue
 		}
 		if len(failed) > 0 {
-			return Listing{}, fmt.Errorf("plugin %s is in source %s, but an earlier source could not be read (%s); name the source to install from it", want, r.src.Name, strings.Join(failed, "; "))
+			return Listing{}, fmt.Errorf("plugin %s is in source %s, but an earlier source could not be read (%s); name the source to install from it: %w", want, r.src.Name, strings.Join(failed, "; "), ErrSourceUnavailable)
 		}
 		sort.Slice(hits, func(a, b int) bool { return versionLess(hits[b].Version, hits[a].Version) })
 		return hits[0], nil
 	}
 	if len(failed) > 0 {
-		return Listing{}, fmt.Errorf("plugin %s not found; some sources could not be read (%s): %w", want, strings.Join(failed, "; "), ErrNotFound)
+		return Listing{}, fmt.Errorf("plugin %s not found; some sources could not be read (%s): %w, %w", want, strings.Join(failed, "; "), ErrSourceUnavailable, ErrNotFound)
 	}
 	if source != "" {
 		return Listing{}, fmt.Errorf("plugin %s not found in source %s: %w", want, srcs[0].Name, ErrNotFound)
