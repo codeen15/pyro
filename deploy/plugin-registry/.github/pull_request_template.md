@@ -8,7 +8,7 @@
 - [ ] I bumped `version` in `pyro-plugin.yaml` (required for any change to an existing plugin).
 - [ ] `capabilities.network` lists only the hosts the plugin needs, not `*:*`, and I explain each one below.
 - [ ] The source is in this pull request (no prebuilt `.wasm` is committed; Go plugins are built by the check from `go.mod`).
-- [ ] Optional: `test.args` holds one line of `pyro plugin test` arguments that pass without a network.
+- [ ] Optional: `test.args` holds one line of `pyro plugin test` arguments (split on whitespace, no quoting) that pass without a network.
 - [ ] I ran `scripts/build.sh /tmp/out <name>` locally (needs `pyro` on PATH).
 
 ## Why each capability is needed

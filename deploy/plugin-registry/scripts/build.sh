@@ -8,12 +8,15 @@
 #   2. builds the module when the folder has a go.mod (GOOS=wasip1 GOARCH=wasm),
 #   3. packs <out-dir>/<name>-<version>.pyro-plugin with `pyro plugin pack`,
 #   4. installs the archive into a throwaway PYRO_PLUGINS_DIR to prove it loads,
-#   5. runs `pyro plugin test` when plugins/<name>/test.args exists (one line of arguments).
+#   5. runs `pyro plugin test` when plugins/<name>/test.args exists (one line of arguments, split
+#      on whitespace; there is no shell quoting, so no argument can contain a space).
 # (Inside build_one every command ends in `|| return 1`: errexit is off in a function called from `if`.)
 # It stops at the first failure and names the plugin. `pyro` must be on PATH.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=lib.sh
+. "$root/scripts/lib.sh"
 
 if [ $# -lt 1 ]; then
   echo "usage: build.sh <out-dir> [plugin...]" >&2
@@ -23,6 +26,7 @@ out=$1
 shift
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
+cd "$root"
 
 if [ $# -gt 0 ]; then
   names=("$@")
@@ -40,19 +44,9 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# yaml_scalar <file> <key>: a top-level `key: value` with quotes and a trailing comment removed.
-yaml_scalar() {
-  sed -n -E "s/^$2:[[:space:]]*//p" "$1" | head -n 1 |
-    sed -E 's/[[:space:]]+#.*$//; s/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/; s/[[:space:]]+$//'
-}
-
-# The same rule as ValidAuthor in pkg/engine/plugin/sign.go.
-valid_author() {
-  [ -n "$1" ] && [ "${#1}" -le 100 ] && printf '%s' "$1" | grep -Eq '^[A-Za-z0-9._:@/+-]+$'
-}
-
 build_one() {
   local name=$1 dir=$root/plugins/$1
+  valid_name "$name" || { echo "plugins/$name: the folder name must match ^[a-z0-9][a-z0-9-]{0,62}\$" >&2; return 1; }
   [ -d "$dir" ] || { echo "no such plugin folder: plugins/$name" >&2; return 1; }
   [ -f "$dir/pyro-plugin.yaml" ] || { echo "plugins/$name/pyro-plugin.yaml is missing" >&2; return 1; }
   [ -f "$dir/plugin.meta.yaml" ] || { echo "plugins/$name/plugin.meta.yaml is missing" >&2; return 1; }
@@ -80,7 +74,8 @@ build_one() {
     (cd "$dir" && GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -buildmode=c-shared -ldflags="-s -w" -o "$module" .) || return 1
   fi
 
-  local archive=$out/$name-$version.pyro-plugin
+  local archive
+  archive=$(plugin_archive "$out" "$name")
   pyro plugin pack "$dir" -o "$archive" || return 1
 
   # Never reach for the network or the user's own plugins while checking.

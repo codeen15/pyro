@@ -1,6 +1,7 @@
 # plugins/
 
-One folder per plugin: `plugins/<name>/`. The folder name is the plugin's `name`.
+One folder per plugin: `plugins/<name>/`. The folder name is the plugin's `name`: lowercase
+letters, digits and hyphens (`^[a-z0-9][a-z0-9-]{0,62}$`).
 
 ```
 plugins/<name>/
@@ -9,6 +10,7 @@ plugins/<name>/
   plugin.js            a JavaScript plugin's script, or
   go.mod, main.go      a Go plugin's source (built to the manifest's `module` with GOOS=wasip1)
   test.args            optional: one line of `pyro plugin test` arguments, run by the checks
+                       (split on whitespace, no shell quoting: an argument cannot contain a space)
 ```
 
 `plugin.meta.yaml` holds one key. The author is signed into the plugin's signature and shown

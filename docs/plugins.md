@@ -340,7 +340,7 @@ source, signs the archives and publishes `index.json` to GitHub Pages; Pyro list
 as `Approved by Pyro`. To add or update a plugin, open a pull request there:
 
 1. Add `plugins/<name>/` with the plugin's `pyro-plugin.yaml` and source (a Go plugin's `go.mod`
-   and code, or a JavaScript plugin's script). The folder name is the plugin's `name`. No built
+   and code, or a JavaScript plugin's script). The folder name is the plugin's `name` (lowercase letters, digits and hyphens). No built
    `.wasm` is committed: when the folder has a `go.mod`, the build runs
    `GOOS=wasip1 GOARCH=wasm go build` to the manifest's `module`.
 2. Add `plugin.meta.yaml` with `author: github:<handle>`. The author is signed into the
@@ -350,7 +350,8 @@ as `Approved by Pyro`. To add or update a plugin, open a pull request there:
    changed plugin whose version equals the one on `main`.
 4. Optionally add `test.args`, one line of `pyro plugin test` arguments (for example
    `--protocol redis --url redis://127.0.0.1:6379 --body PING`), run as part of the build; it
-   must pass without network access.
+   must pass without network access. The line is split on whitespace and there is no shell
+   quoting, so an argument cannot contain a space.
 
 `scripts/build.sh <out-dir> [plugin...]` in that repository does what the check does: it
 validates `plugin.meta.yaml`, builds, runs `pyro plugin pack`, installs the archive into a
@@ -371,10 +372,11 @@ One-time setup, also in the template's README:
 1. Create `codeen15/pyro-plugins` and copy the template's contents into it (including `.github/`).
 2. `PYRO_SIGNING_PASSWORD=<password> pyro plugin keygen --out pyro-plugins`; keep the `.key`
    file as an offline backup.
-3. Add the repository secrets `PYRO_SIGNING_KEY` (the content of the `.key` file) and
-   `PYRO_SIGNING_PASSWORD`. The publish workflow writes the key to a temporary file with mode
-   0600, signs each archive with `--author` from its `plugin.meta.yaml`, and deletes the file;
-   neither value is printed.
+3. Create a GitHub environment `plugin-signing` limited to the `main` branch and add the
+   secrets `PYRO_SIGNING_KEY` (the content of the `.key` file) and `PYRO_SIGNING_PASSWORD` to
+   it. Only the publish job uses that environment. It writes the key to a temporary file with
+   mode 0600, signs each archive with `--author` from its `plugin.meta.yaml`, and deletes the
+   file; neither value is printed.
 4. Enable Pages with the GitHub Actions source and run **Publish catalogue** once.
 5. Put the Pages `index.json` URL and the public key into `officialIndexURL` and `officialKeys`
    in `pkg/engine/plugin/source.go` and release Pyro (see `docs/releasing.md`). Until both are

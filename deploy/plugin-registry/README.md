@@ -38,8 +38,10 @@ archives and deploys `index.json`. Only the current version of each plugin is li
    PYRO_SIGNING_PASSWORD='<password>' pyro plugin keygen --out pyro-plugins
    ```
    Keep `pyro-plugins.key` offline as a backup. Note the public key it prints.
-3. Add two repository secrets (Settings, Secrets and variables, Actions):
+3. Create an environment named `plugin-signing` (Settings, Environments) and limit its
+   deployment branches to `main`. Add two secrets to it (not to the repository):
    `PYRO_SIGNING_KEY` (the whole content of `pyro-plugins.key`) and `PYRO_SIGNING_PASSWORD`.
+   Only the publish job uses this environment, so only runs on `main` can read them.
 4. Enable Pages (Settings, Pages, Source: GitHub Actions) and protect `main` (require review,
    require the **Check plugins** workflow).
 5. Run **Publish catalogue** once (Actions, Run workflow). The index is then at

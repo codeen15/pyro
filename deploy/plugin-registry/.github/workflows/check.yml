@@ -19,6 +19,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@v6
         with:
           go-version: stable
@@ -33,24 +34,44 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
+          . scripts/lib.sh
           names=()
-          for name in $(git diff --name-only "origin/${BASE_REF}...HEAD" -- plugins | awk -F/ 'NF > 2 { print $2 }' | sort -u); do
-            if [ -d "plugins/$name" ]; then names+=("$name"); fi
-          done
+          bad=0
+          last=
+          while IFS= read -r -d '' path; do
+            rest=${path#plugins/}
+            case "$rest" in
+              */*) ;;    # a file inside a plugin folder
+              *) continue ;;   # plugins/README.md and the like
+            esac
+            name=${rest%%/*}
+            [ "$name" != "$last" ] || continue
+            last=$name
+            [ -d "plugins/$name" ] || continue   # the folder was removed
+            if ! valid_name "$name"; then
+              echo "::error::plugin folder names must match ^[a-z0-9][a-z0-9-]{0,62}\$ (lowercase letters, digits and hyphens)"
+              bad=1
+              continue
+            fi
+            names+=("$name")
+          done < <(git diff -z --name-only "origin/${BASE_REF}...HEAD" -- plugins)
+          # Names are validated above, so a space-separated list is safe to pass on.
           echo "plugins=${names[*]:-}" >> "$GITHUB_OUTPUT"
           echo "Changed plugins: ${names[*]:-none}"
+          exit "$bad"
       - name: Version was bumped
         env:
           BASE_REF: ${{ github.base_ref }}
           PLUGINS: ${{ steps.changed.outputs.plugins }}
         run: |
           set -euo pipefail
-          version_of() { sed -n -E 's/^version:[[:space:]]*//p' | head -n 1 | sed -E 's/[[:space:]]+#.*$//; s/^"(.*)"$/\1/; s/[[:space:]]+$//'; }
+          . scripts/lib.sh
+          read -r -a names <<< "$PLUGINS"
           failed=0
-          for name in $PLUGINS; do
-            new=$(version_of < "plugins/$name/pyro-plugin.yaml")
-            if old=$(git show "origin/${BASE_REF}:plugins/$name/pyro-plugin.yaml" 2>/dev/null); then
-              old=$(printf '%s\n' "$old" | version_of)
+          for name in "${names[@]}"; do
+            new=$(plugin_manifest_field "$name" version)
+            if git show "origin/${BASE_REF}:plugins/$name/pyro-plugin.yaml" > "$RUNNER_TEMP/old.yaml" 2>/dev/null; then
+              old=$(yaml_scalar "$RUNNER_TEMP/old.yaml" version)
               if [ "$new" = "$old" ]; then
                 echo "::error::plugins/$name changed but its version is still $old; bump 'version' in pyro-plugin.yaml"
                 failed=1
@@ -63,9 +84,9 @@ jobs:
         env:
           PLUGINS: ${{ steps.changed.outputs.plugins }}
         run: |
-          if [ -z "$PLUGINS" ]; then
+          read -r -a names <<< "$PLUGINS"
+          if [ ${#names[@]} -eq 0 ]; then
             echo "No plugin changed."
             exit 0
           fi
-          # shellcheck disable=SC2086
-          scripts/build.sh "$RUNNER_TEMP/dist" $PLUGINS
+          scripts/build.sh "$RUNNER_TEMP/dist" "${names[@]}"

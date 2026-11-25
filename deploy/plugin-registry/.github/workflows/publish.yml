@@ -7,8 +7,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -22,8 +20,13 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    # The signing key and password are secrets of this environment, which is limited to the
+    # `main` branch (Settings, Environments, Deployment branches).
+    environment: plugin-signing
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v6
         with:
           go-version: stable
@@ -44,14 +47,15 @@ jobs:
           keyfile=$(mktemp)
           trap 'rm -f "$keyfile"' EXIT
           printf '%s\n' "$PYRO_SIGNING_KEY" > "$keyfile"
+          . scripts/lib.sh
           for dir in plugins/*/; do
             name=$(basename "$dir")
-            version=$(sed -n -E 's/^version:[[:space:]]*//p' "$dir/pyro-plugin.yaml" | head -n 1 | sed -E 's/[[:space:]]+#.*$//; s/^"(.*)"$/\1/; s/[[:space:]]+$//')
-            author=$(sed -n -E 's/^author:[[:space:]]*//p' "$dir/plugin.meta.yaml" | head -n 1 | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//')
-            pyro plugin sign "dist/$name-$version.pyro-plugin" --key "$keyfile" --author "$author"
+            valid_name "$name" || { echo "::error::bad plugin folder name"; exit 1; }
+            author=$(plugin_meta_field "$name" author)
+            valid_author "$author" || { echo "::error::plugins/$name has an invalid author"; exit 1; }
+            pyro plugin sign "$(plugin_archive dist "$name")" --key "$keyfile" --author "$author"
           done
           pyro plugin index dist
-      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist
@@ -59,6 +63,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
