@@ -214,8 +214,8 @@ pyro plugin install redis-js-0.1.0.pyro-plugin   # checks redis-js-0.1.0.pyro-pl
 
 An archive with no signature file is looked up in your keyed sources by checksum, so a file
 downloaded from a catalogue still shows who signed it. A folder is installed as `Unsigned`.
-After installing, Pyro prints `Signed by: <label> (author <author>)` (the author comes from the
-signature) or `Signed by: Unsigned`; installing from a source without keys also warns
+After installing, Pyro prints `Signer: <label> (author <author>)` (the author comes from the
+signature) or `Signer: Unsigned`; installing from a source without keys also warns
 `warning: <name> from <source> is unsigned`. Replacing a plugin that was installed signed, with
 one from another signer or an unsigned one, stops with
 `<name> is installed Signed by Acme; this one is Unsigned. Pass --force to replace it`; a changed

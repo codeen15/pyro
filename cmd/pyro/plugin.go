@@ -176,9 +176,9 @@ func pluginCmd() *cobra.Command {
 			}
 			fmt.Fprintf(out, "Installed %s %s: %s\n", info.Name, info.Version, provides(info.Manifest))
 			if info.Provenance.Verified && info.Provenance.Author != "" {
-				fmt.Fprintf(out, "Signed by: %s (author %s)\n", plugin.SignerLabel(info.Provenance), info.Provenance.Author)
+				fmt.Fprintf(out, "Signer: %s (author %s)\n", plugin.SignerLabel(info.Provenance), info.Provenance.Author)
 			} else {
-				fmt.Fprintf(out, "Signed by: %s\n", plugin.SignerLabel(info.Provenance))
+				fmt.Fprintf(out, "Signer: %s\n", plugin.SignerLabel(info.Provenance))
 			}
 			if info.Approved {
 				fmt.Fprintln(out, "Capabilities unchanged since your last approval; it's ready.")

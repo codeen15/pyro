@@ -186,7 +186,7 @@ func TestCLIInstallFromCatalogue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, stderr)
 	}
-	if !strings.Contains(out, "Signed by: Signed by Acme (author github:alice)") {
+	if !strings.Contains(out, "Signer: Signed by Acme (author github:alice)") {
 		t.Errorf("install output = %q", out)
 	}
 	if row := listRow(t); !strings.Contains(row, "Signed by Acme") {
@@ -202,7 +202,7 @@ func TestCLIInstallFromKeylessSourceWarns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, stderr)
 	}
-	if !strings.Contains(stderr, "warning: redis-js from Custom is unsigned") || !strings.Contains(out, "Signed by: Unsigned") {
+	if !strings.Contains(stderr, "warning: redis-js from Custom is unsigned") || !strings.Contains(out, "Signer: Unsigned") {
 		t.Errorf("stdout = %q\nstderr = %q", out, stderr)
 	}
 }
@@ -237,7 +237,7 @@ func TestCLIInstallArchiveAdjacentSig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, stderr)
 	}
-	if !strings.Contains(out, "Signed by: Signed by Acme (author github:alice)") {
+	if !strings.Contains(out, "Signer: Signed by Acme (author github:alice)") {
 		t.Errorf("install output = %q", out)
 	}
 	if row := listRow(t); !strings.Contains(row, "Signed by Acme") {
