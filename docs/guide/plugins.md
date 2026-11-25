@@ -119,6 +119,11 @@ Share the `.pyro-plugin` file; others install it with `pyro plugin install` or t
 and approve its permissions. Before you share it, narrow the manifest's `network` list to the
 addresses the plugin really needs.
 
+To let people see who published it, sign the archive and list it in a catalogue you host:
+`pyro plugin keygen`, `pyro plugin sign` and `pyro plugin index` (see
+[Command line](cli.md#signing-and-publishing-a-catalogue) and
+[the reference](../plugins.md#signing-and-running-your-own-catalogue)).
+
 A Go processor, for example:
 
 ```go

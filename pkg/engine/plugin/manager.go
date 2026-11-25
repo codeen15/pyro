@@ -226,35 +226,7 @@ func (m *Manager) InstallArchive(archive []byte, approve bool) (Info, error) {
 
 // InstallArchiveWith is InstallArchive with options.
 func (m *Manager) InstallArchiveWith(archive []byte, o InstallOptions) (Info, error) {
-	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
-	if err != nil {
-		return Info{}, fmt.Errorf("not a plugin archive (zip): %w", err)
-	}
-	files := map[string][]byte{}
-	for _, f := range zr.File {
-		name := filepath.Base(f.Name) // archives may wrap files in a folder
-		if f.FileInfo().IsDir() || (name != ManifestFile && !strings.HasSuffix(name, ".wasm") && !strings.HasSuffix(name, ".js")) {
-			continue
-		}
-		if f.UncompressedSize64 > 256<<20 {
-			return Info{}, fmt.Errorf("%s is larger than 256 MB", name)
-		}
-		rc, err := f.Open()
-		if err != nil {
-			return Info{}, err
-		}
-		b, err := io.ReadAll(io.LimitReader(rc, 256<<20))
-		rc.Close()
-		if err != nil {
-			return Info{}, err
-		}
-		files[name] = b
-	}
-	data, ok := files[ManifestFile]
-	if !ok {
-		return Info{}, fmt.Errorf("archive has no %s", ManifestFile)
-	}
-	man, err := ParseManifest(data)
+	data, man, files, err := readArchive(archive)
 	if err != nil {
 		return Info{}, err
 	}
@@ -263,6 +235,50 @@ func (m *Manager) InstallArchiveWith(archive []byte, o InstallOptions) (Info, er
 		return Info{}, fmt.Errorf("archive has no %s", man.Module)
 	}
 	return m.install(man, data, module, o)
+}
+
+// ArchiveManifest reads the manifest out of a plugin archive.
+func ArchiveManifest(archive []byte) (*Manifest, error) {
+	_, man, _, err := readArchive(archive)
+	return man, err
+}
+
+// readArchive unpacks a plugin archive: the raw manifest, the parsed
+// manifest, and the manifest and module files by base name.
+func readArchive(archive []byte) (manifest []byte, man *Manifest, files map[string][]byte, err error) {
+	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("not a plugin archive (zip): %w", err)
+	}
+	files = map[string][]byte{}
+	for _, f := range zr.File {
+		name := filepath.Base(f.Name) // archives may wrap files in a folder
+		if f.FileInfo().IsDir() || (name != ManifestFile && !strings.HasSuffix(name, ".wasm") && !strings.HasSuffix(name, ".js")) {
+			continue
+		}
+		if f.UncompressedSize64 > 256<<20 {
+			return nil, nil, nil, fmt.Errorf("%s is larger than 256 MB", name)
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		b, err := io.ReadAll(io.LimitReader(rc, 256<<20))
+		rc.Close()
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		files[name] = b
+	}
+	manifest, ok := files[ManifestFile]
+	if !ok {
+		return nil, nil, nil, fmt.Errorf("archive has no %s", ManifestFile)
+	}
+	man, err = ParseManifest(manifest)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return manifest, man, files, nil
 }
 
 func (m *Manager) install(man *Manifest, manifest, module []byte, o InstallOptions) (Info, error) {

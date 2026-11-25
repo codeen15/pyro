@@ -184,8 +184,35 @@ Manage plugins ([Plugins](plugins.md)).
 | `search [query]` | Search the plugin index |
 | `new <dir> [--lang go\|js] --kind protocol\|auth\|processor --id <id>` | Create a plugin from a template. Go (the default) uses the published Go SDK (`--sdk` uses a local SDK copy instead). `--lang js` writes `plugin.js` (a working example of the kind), `pyro-plugin.yaml` with `runtime: js`, a `pyro.d.ts` that gives editors the `pyro` API, and a README; nothing to build. Either way, `pyro plugin dev <dir>` is the next step |
 | `pack <dir>` | Package a built plugin as `.pyro-plugin` and print its sha256 |
+| `keygen [--out <base>]` | Make a signing key pair: `<base>.key` (encrypted private key) and `<base>.pub` (default base `pyro-signing`); refuses to overwrite; prints the public key and the `PYRO_PLUGIN_SOURCES` line for your users (below) |
+| `sign <archive> --key <file> --author <id>` | Sign an archive, writing `<archive>.minisig` (below) |
+| `index <dir> [--base-url <url>] [--out <file>]` | Build `index.json` from the archives in a directory (below) |
 | `test <dir \| name>` | Run one call of a plugin and print the result (below) |
 | `dev <dir>` | Rebuild and reinstall a plugin whenever its files change (below) |
+
+### Signing and publishing a catalogue
+Sign your plugins so people can check who published them, and list them in an index you host.
+See [Plugins](plugins.md#signing-and-running-your-own-catalogue) for the whole flow.
+
+```sh
+pyro plugin keygen                      # once: pyro-signing.key (secret) and pyro-signing.pub
+pyro plugin pack ./my-plugin            # my-plugin-0.1.0.pyro-plugin
+pyro plugin sign my-plugin-0.1.0.pyro-plugin --key pyro-signing.key --author github:alice
+pyro plugin index ./catalogue --base-url https://plugins.example.com
+```
+
+The key's password comes from `PYRO_SIGNING_PASSWORD`, or `keygen` and `sign` ask for it without
+echoing (`keygen` asks twice; an empty password is refused). `--author` is who your users will see
+as the publisher: 1 to 100 characters from letters, digits and `._:@/+-`, for example
+`github:alice`. The signature also records the plugin's name and version from the archive, so
+none of the three can change afterwards. Keys and signatures are minisign files: `minisign -V -m
+<archive> -p <base>.pub` verifies them.
+
+`index` lists every `*.pyro-plugin` in the directory. Archives with a `.minisig` next to them are
+listed with their signature and author; an archive without one is listed unsigned and gets a
+warning. Titles, descriptions and kinds come from each manifest and `repository` from its
+`homepage`. Entry `url`s are the file names (relative to the index), or `<base-url>/<file name>`.
+Entries are sorted by name then version and the file is the same on every run, so it diffs cleanly.
 
 ### pyro plugin dev
 Develop a plugin with a save-and-see loop. `pyro plugin dev <dir>` installs the plugin, then watches
@@ -253,4 +280,5 @@ Print the version and build information.
 | `PYRO_DATABASE_URL`, `PYRO_DATA_DIR`, `PYRO_HOST`, `PYRO_PORT`, `PYRO_PUBLIC_URL`, … | Team server settings; see [Team server](team-server.md#settings-from-env-and-the-environment) |
 | `PYRO_INFLUXDB_TOKEN` | InfluxDB 2.x output token |
 | `PYRO_PLUGIN_INDEX` | Plugin index URL |
+| `PYRO_SIGNING_PASSWORD` | `pyro plugin keygen` and `sign`: the signing key's password (otherwise asked for) |
 | `PYRO_PLUGINS_DIR` | Where plugins are installed (default `~/.pyro/plugins`) |

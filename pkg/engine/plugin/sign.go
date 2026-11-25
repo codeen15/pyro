@@ -232,3 +232,14 @@ func VerifyArchive(keys []PublicKey, archive, sig []byte) (Note, PublicKey, erro
 	}
 	return n, k, nil
 }
+
+// SignatureNote reads the note out of sig WITHOUT verifying anything. It is
+// for tools that build a catalogue from signatures they just made; anything
+// that trusts a signature must use VerifyNote or VerifyArchive.
+func SignatureNote(sig []byte) (Note, error) {
+	var s minisign.Signature
+	if err := s.UnmarshalText(sig); err != nil {
+		return Note{}, fmt.Errorf("%w: %v", ErrBadSignature, err)
+	}
+	return ParseNote(s.TrustedComment)
+}

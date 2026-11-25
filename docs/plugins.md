@@ -279,7 +279,44 @@ button, toggles plugins on and off, edits settings and removes plugins. A reques
 An index is a JSON file; archive URLs may be relative to it, and every entry needs a sha256:
 ```json
 {"plugins": [{"name": "tcp", "version": "0.1.0", "title": "Raw TCP", "kinds": ["protocol"],
-              "url": "tcp-0.1.0.pyro-plugin", "sha256": "8da00d9e…"}]}
+              "url": "tcp-0.1.0.pyro-plugin", "sha256": "8da00d9e…",
+              "author": "github:alice", "repository": "https://github.com/alice/tcp",
+              "signature": "untrusted comment: signature from pyro\nRUQf6LRC…\ntrusted comment: pyro-plugin name=tcp version=0.1.0 author=github:alice\n…\n"}]}
 ```
-Point Pyro at one with `--index` or `PYRO_PLUGIN_INDEX` (also used by `pyro serve` for the
-UI). A public index isn't published yet. Signed entries (minisign/cosign) are planned.
+| Field | |
+|---|---|
+| `name`, `version`, `url`, `sha256` | Required. `url` may be relative to the index |
+| `title`, `description`, `kinds` | Shown when browsing |
+| `signature` | The full text of the archive's `.minisig` file. Optional, but a source that has keys configured only lists signed entries it can verify |
+| `author` | Who the entry says published it. Pyro shows the author from the signature's signed comment, not this field, so a catalogue cannot claim a different one |
+| `repository` | Where the plugin's source code lives |
+
+Point Pyro at one with `--index` or `PYRO_PLUGIN_INDEX` (also used by `pyro serve` for the UI).
+
+## Signing and running your own catalogue
+Plugin archives are signed with [minisign](https://jedisct1.github.io/minisign/) (prehashed
+Ed25519), so the stock `minisign -V` verifies Pyro's signatures. The signature's signed
+(trusted) comment is exactly `pyro-plugin name=<name> version=<version> author=<author>`, which
+ties the signature to one plugin version and one author.
+
+```sh
+pyro plugin keygen --out acme                      # acme.key (encrypted, keep secret) + acme.pub
+pyro plugin pack ./my-plugin -o catalogue/my-plugin-0.1.0.pyro-plugin
+pyro plugin sign catalogue/my-plugin-0.1.0.pyro-plugin --key acme.key --author github:acme
+pyro plugin index catalogue --base-url https://plugins.acme.internal
+```
+Upload the directory (the archives and `index.json`; the `.minisig` files are already inside the index) to any static host
+over https. `keygen` prints the line your users add to trust the catalogue:
+
+```sh
+PYRO_PLUGIN_SOURCES="Acme https://plugins.acme.internal/index.json <public key>"
+```
+Each entry is `<name> <index-url> [<public-key>...]`; separate entries with `;` or new lines.
+A source with keys lists only entries whose signature verifies against one of them, and refuses
+an install whose archive does not match its signature. A bad signature is never treated as
+unsigned. To rotate a key, list both public keys for a while.
+
+Re-run `pyro plugin index` after adding archives; it keeps the order stable, so the index diffs
+cleanly in version control. `pyro plugin sign` reads the plugin's name and version from the
+archive; if you change the archive, sign it again (`index` refuses a signature that is for a
+different name or version).

@@ -229,7 +229,7 @@ func pluginCmd() *cobra.Command {
 	}
 	search.Flags().StringVar(&index, "index", "", "plugin index URL (default $PYRO_PLUGIN_INDEX)")
 
-	cmd.AddCommand(list, install, approve, toggle("enable", true), toggle("disable", false), remove, search, newPluginCmd(), packCmd(), pluginTestCmd(), pluginDevCmd())
+	cmd.AddCommand(list, install, approve, toggle("enable", true), toggle("disable", false), remove, search, newPluginCmd(), packCmd(), keygenCmd(), signCmd(), indexCmd(), pluginTestCmd(), pluginDevCmd())
 	return cmd
 }
 
@@ -378,7 +378,7 @@ func packCmd() *cobra.Command {
 			if err := os.WriteFile(out, buf.Bytes(), 0o644); err != nil {
 				return err
 			}
-			fmt.Printf("%s\nsha256 %s\n", out, plugin.Checksum(buf.Bytes()))
+			fmt.Fprintf(cmd.OutOrStdout(), "%s\nsha256 %s\n", out, plugin.Checksum(buf.Bytes()))
 			return nil
 		},
 	}
