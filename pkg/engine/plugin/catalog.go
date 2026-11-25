@@ -22,6 +22,11 @@ type Provenance struct {
 
 // Listing is an index entry as a catalogue source offers it. Author is the
 // signed author (empty when unverified), never the entry's own claim.
+//
+// For a verified listing the signature covers the name, version and author
+// (through the trusted comment, checked when listing) and the archive bytes
+// (checked at install by Download). Title, description, kinds and repository
+// are unsigned index metadata: the index can change them freely.
 type Listing struct {
 	IndexEntry
 	Source   string `json:"source"`

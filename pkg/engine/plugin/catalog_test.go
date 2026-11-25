@@ -221,6 +221,35 @@ func TestCatalogFindOrder(t *testing.T) {
 	}
 }
 
+func TestCatalogFindFailsClosed(t *testing.T) {
+	pub, priv := testPrivKey(t)
+	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	t.Cleanup(broken.Close)
+	acme := signedIndex(t, priv, testNote)
+	c := Catalog{Sources: []Source{
+		{Name: "Broken", IndexURL: broken.URL + "/index.json", Keys: []PublicKey{pub}},
+		{Name: "Acme", IndexURL: acme.url(), Keys: []PublicKey{pub}},
+	}}
+	ctx := context.Background()
+
+	// A higher-priority source is down: refuse rather than fall through.
+	l, err := c.Find(ctx, "tcp", "", "")
+	if err == nil || errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "Broken") {
+		t.Fatalf("Find = %+v, %v", l, err)
+	}
+	// Naming the source still works.
+	if l, err := c.Find(ctx, "tcp", "", "Acme"); err != nil || l.Source != "Acme" {
+		t.Fatalf("Find Acme = %+v, %v", l, err)
+	}
+	// In no source: not found, naming the source that could not be read.
+	_, err = c.Find(ctx, "missing", "", "")
+	if !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "Broken") {
+		t.Fatalf("missing = %v", err)
+	}
+}
+
 func TestCatalogDownload(t *testing.T) {
 	pub, priv := testPrivKey(t)
 	acme := signedIndex(t, priv, testNote)
