@@ -92,8 +92,31 @@ generate a lot of traffic. Its defences, by boundary:
 - A plugin is unusable until you approve its capabilities; a new version asking for more
   needs approval again. Calls are time-limited; a crash or timeout discards the instance.
 - Index downloads must use https (plain http only for localhost), and every archive must
-  match its sha256 in the index. Signed index entries are planned.
+  match its sha256 in the index.
 - Approving `network: ["*:*"]` lets a plugin connect anywhere; approve only plugins you trust.
+- Catalogue plugins are signed per plugin with minisign (Ed25519) by the source's key. A valid
+  signature proves the holder of the source's key approved exactly these bytes, with this name,
+  version and author. It does not cover the index's title, description, kinds or repository
+  (unsigned metadata), and it does not vouch for the code beyond whatever review that source's
+  maintainers did before signing.
+- Unsigned plugins (local folders, sources with no key, archives not recognised from a source)
+  are labelled as such and still need capability approval like any other.
+- A signature that fails to verify is refused, never installed as unsigned. Listing checks the
+  signed note and install checks the archive again, so a tampered index or download fails.
+- Replacing a plugin whose signature was verified with one from a different signer, or with an
+  unsigned one, asks for confirmation (API: `409 signer_changed`) and then needs capability
+  approval again, even when the permissions are the same.
+- The official source is built in but stays inert until its URL and keys are filled in; other
+  sources come from `PYRO_PLUGIN_SOURCES`, `PYRO_PLUGIN_OFFICIAL` and `PYRO_PLUGIN_INDEX`
+  (the environment, so only whoever runs the server adds one). An install with no source named
+  fails closed if a higher-priority source can't be reached, rather than falling through.
+- Known limits: a source can serve an older, still validly signed version (rollback is not
+  prevented, and there are no revocation lists). Whoever controls a higher-priority index,
+  without its key, can drop an entry so an install with no source named falls through to a
+  lower-priority source; name the source (`--source`, or the source in the UI) to avoid that.
+- Registry maintainers (`deploy/plugin-registry`): the signing key lives in a `plugin-signing`
+  environment limited to `main`, and only the publish job uses it; pull request jobs never see
+  it and only build and check plugins.
 
 **Distributed agents (`pyro agent`)**
 - Require a bearer token (random if not given) and run one test at a time.

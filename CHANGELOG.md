@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Plugin sharing: install plugins from signed catalogues and see who signed them. Each plugin
+  is signed with minisign by its source's key; `pyro plugin install`, `search` and `list` and
+  the app's **Install a plugin** page use every configured source (`PYRO_PLUGIN_SOURCES`,
+  `PYRO_PLUGIN_OFFICIAL`, `PYRO_PLUGIN_INDEX`), verify the signature at listing and at install,
+  and show `Approved by Pyro`, `Signed by <source>` or `Unsigned`. A bad signature is refused.
+  Replacing a signed plugin with a different signer asks for confirmation and approval again.
+  New CLI: `pyro plugin keygen`, `sign` and `index`, and `--source`, `--sig` and `--force` on
+  install. The official catalogue is built in but inactive until its URL and keys are set.
+  `deploy/plugin-registry` is a repository template that builds, checks, signs and publishes a
+  catalogue. Known limits: an index can serve an older signed version, and an install that names
+  no source can fall through to a lower-priority source if a higher one drops the entry.
+
 ## v0.2.2 (2026-11-25)
 
 - Docker image: the Docs page crashed into a blank screen (and stayed blank, since the app

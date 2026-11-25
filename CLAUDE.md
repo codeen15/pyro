@@ -2,7 +2,7 @@
 
 Pyro is an API client (REST, WebSocket, Socket.IO, Postman import) and load-testing
 tool (stress, spike, soak, concurrency) with WASM plugins. A single Go binary runs the
-engine and serves a React web UI on localhost. **Current phase: 17 (plugin building) done; next: 18 (plugin sharing: public index, signed entries)**
+engine and serves a React web UI on localhost. **Current phase: 18 (plugin sharing) done; next: pick from the roadmap's deferred items**
 (see `docs/roadmap.md`). Product context: `PRODUCT.md`; visual system: `DESIGN.md`.
 
 ## Layout
@@ -12,7 +12,7 @@ engine and serves a React web UI on localhost. **Current phase: 17 (plugin build
   extractors incl. boundary/XPath), `process/` (timers, set-variables and counter processors), `script/` (goja + pm.* shim, vendored chai), `runner/`, `report/` (run reports with masking and comparison; JUnit, JSON, CSV,
   Excel via excelize, printable run HTML, load HTML),
   `load/` (plans, executors, VUs, thresholds, script steps (`scripting.go`, goja with `pyro.*`), segments and workers for distributed runs), `metrics/` (HDR histograms,
-  deltas), `agent/` (distributed load agents; the hub takes per-agent tokens through `Authenticate`, claims by id with `ClaimIDs`/`Release`, drops one with `Disconnect`), `output/` (InfluxDB, Prometheus, NDJSON/CSV live outputs), `plugin/` (wazero host), `importer/{postman,openapi,har,curl,jmeter,auto}/`, `exporter/postman/`, `docs/` (HTML API reference), `mock/` (mock server from examples),
+  deltas), `agent/` (distributed load agents; the hub takes per-agent tokens through `Authenticate`, claims by id with `ClaimIDs`/`Release`, drops one with `Disconnect`), `output/` (InfluxDB, Prometheus, NDJSON/CSV live outputs), `plugin/` (wazero host; `sign.go` minisign, `source.go` sources, `catalog.go` multi-source catalogue), `importer/{postman,openapi,har,curl,jmeter,auto}/`, `exporter/postman/`, `docs/` (HTML API reference), `mock/` (mock server from examples),
   `protocol/{httpdriver,wsdriver,sioclient}/`.
 - `internal/store`: workspace persistence (YAML files, path safety, atomic writes, `Import`)
 - `internal/db`: opens SQLite or PostgreSQL behind the Bun ORM; `db.Migrate` runs each store's schema steps.
@@ -35,7 +35,7 @@ engine and serves a React web UI on localhost. **Current phase: 17 (plugin build
 - `docs/`: design docs (index below)
 - `scripts/dist`: release builder (`make dist`); `.github/workflows`: CI, tag-triggered draft releases and the Docker image (`docker.yml`, GHCR)
 - `Dockerfile`: team server image (distroless nonroot, data on `/data`; `agent` as the command runs a load agent); `scripts/docker-smoke.sh` checks it
-- `deploy/`: deployment kit (Compose that pulls or builds, `.env.example`, systemd units; server and agent)
+- `deploy/`: deployment kit (Compose that pulls or builds, `.env.example`, systemd units; server and agent; `plugin-registry/` is the signed plugin catalogue repo template)
 - `web/e2e`: Playwright tests against the real binary (`e2e/server.mjs` starts a mock API and `pyro serve`)
 
 ## Commands
