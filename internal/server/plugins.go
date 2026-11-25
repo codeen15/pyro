@@ -98,7 +98,7 @@ func (s *Server) catalog() plugin.Catalog { return plugin.Catalog{Sources: s.cfg
 // confirming is 409 with the details, anything else is 422.
 func writeInstallError(w http.ResponseWriter, err error) {
 	if sc := (*plugin.SignerChangedError)(nil); errors.As(err, &sc) {
-		writeErrorBody(w, http.StatusConflict, map[string]any{"error": sc.Error(), "code": "signer_changed", "from": sc.From, "to": sc.To})
+		writeErrorBody(w, http.StatusConflict, map[string]any{"error": sc.Error(), "code": "signer_changed", "name": sc.Name, "from": sc.From, "to": sc.To})
 		return
 	}
 	writeError(w, http.StatusUnprocessableEntity, err.Error())

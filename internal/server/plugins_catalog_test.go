@@ -234,7 +234,7 @@ func TestAPIInstallFromSourceAndConflict(t *testing.T) {
 		t.Fatalf("unsigned over signed: %d %s", res.StatusCode, body)
 	}
 	m := decodeBody(t, body)
-	if m["code"] != "signer_changed" || m["from"] != "Signed by Acme" || m["to"] != "Unsigned" ||
+	if m["code"] != "signer_changed" || m["name"] != "redis-js" || m["from"] != "Signed by Acme" || m["to"] != "Unsigned" ||
 		m["error"] != "redis-js is installed Signed by Acme; this one is Unsigned" {
 		t.Fatalf("conflict body: %s", body)
 	}

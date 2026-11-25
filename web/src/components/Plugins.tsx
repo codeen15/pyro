@@ -2,8 +2,9 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Checkbox, Empty, Input, Select, Switch, Tag } from "antd";
 import { FileUp, Plus, Puzzle, ShieldAlert, ShieldCheck, Trash2, TriangleAlert, Upload } from "../icons";
-import { api, type Kind, type PluginField, type PluginInfo, type PluginProvide } from "../api";
+import { api, signerChanged, signerLabel, type InstalledPlugin, type Kind, type PluginField, type PluginInfo, type PluginProvide } from "../api";
 import { useApp } from "../store";
+import { SignerBadge } from "./SignerBadge";
 
 export function usePlugins() {
   return useQuery({ queryKey: ["plugins"], queryFn: api.plugins, staleTime: 10_000 });
@@ -231,9 +232,11 @@ export function PluginPage({ name }: { name: string }) {
               <Tag color={TONE_COLOR[st.tone]}>{st.label}</Tag>
             </h1>
             {p.description && <p className="plugin-desc">{p.description}</p>}
+            <div className="plugin-meta">
+              <SignerBadge provenance={p.provenance} />
+            </div>
             <p className="muted small">
               {p.name}
-              {p.author && <> · {p.author}</>}
               {p.license && <> · {p.license}</>}
               {p.homepage && (
                 <>
@@ -263,6 +266,11 @@ export function PluginPage({ name }: { name: string }) {
             description={
               <>
                 <p>Plugins run sandboxed and can't touch files or other hosts. Approve only plugins you trust.</p>
+                <p>
+                  Signed: {signerLabel(p.provenance)}
+                  {p.provenance?.verified && p.provenance.author && <> (author {p.provenance.author})</>}
+                  {!p.provenance?.verified && <span className="muted">. No catalogue source vouches for this archive.</span>}
+                </p>
                 <Button type="primary" onClick={() => approve.mutate()} loading={approve.isPending}>
                   Approve these capabilities
                 </Button>
@@ -358,30 +366,51 @@ export function PluginPage({ name }: { name: string }) {
 
 export function InstallPlugin() {
   const qc = useQueryClient();
+  const { modal, message } = App.useApp();
   const select = useApp((s) => s.select);
   const list = usePlugins();
   const fileRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
+  const sources = list.data?.sources ?? [];
   const search = useQuery({
     queryKey: ["plugin-index", query],
     queryFn: () => api.searchPlugins(query),
-    enabled: !!list.data?.indexConfigured,
+    enabled: sources.length > 0,
   });
 
-  const done = async (name: string) => {
+  const finish = async (info: InstalledPlugin) => {
+    if (info.unchecked?.length)
+      message.warning(
+        `Couldn't reach ${info.unchecked.join(", ")} to check this archive's signature, so ${info.name} is installed as Unsigned. If it comes from there, install it from the catalogue once the source is back.`,
+        8,
+      );
     await qc.invalidateQueries({ queryKey: ["plugins"] });
-    select(`plugin:${name}`);
+    select(`plugin:${info.name}`);
   };
-  const upload = async (f: File) => {
+  /** Runs an install; when it would change an installed plugin's signer, asks before replacing. */
+  const install = async (run: (replace: boolean) => Promise<InstalledPlugin>, what?: string) => {
+    const fail = (e: unknown) => setError(what ? `${what}: ${(e as Error).message}` : (e as Error).message);
     setBusy(true);
     setError(null);
     try {
-      const info = await api.installPlugin(f);
-      await done(info.name);
+      await finish(await run(false));
     } catch (e) {
-      setError(`${f.name}: ${(e as Error).message}`);
+      const sc = signerChanged(e);
+      if (!sc) return fail(e);
+      modal.confirm({
+        title: `Replace ${sc.name}?`,
+        content: `It's installed ${sc.from}. This version is ${sc.to}. You'll need to approve it again.`,
+        okText: "Replace",
+        onOk: async () => {
+          try {
+            await finish(await run(true));
+          } catch (err) {
+            fail(err);
+          }
+        },
+      });
     } finally {
       setBusy(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -412,42 +441,53 @@ export function InstallPlugin() {
             <Button type="primary" icon={<Upload size={14} />} onClick={() => fileRef.current?.click()} loading={busy}>
               {busy ? "Installing…" : "Choose archive"}
             </Button>
-            <input ref={fileRef} type="file" accept=".pyro-plugin,.zip,application/zip" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".pyro-plugin,.zip,application/zip"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) install((replace) => api.installPlugin(f, replace), f.name);
+              }}
+            />
           </div>
         </div>
         {error && <Alert type="error" showIcon title={<pre className="mono pre-wrap">{error}</pre>} />}
 
-        <h2 className="dash-title">From the plugin index</h2>
-        {!list.data?.indexConfigured ? (
+        <h2 className="dash-title">From the plugin catalogue</h2>
+        {sources.length === 0 ? (
           <p className="muted small">
-            No index configured. Start Pyro with <code>PYRO_PLUGIN_INDEX=&lt;url of index.json&gt;</code> to browse one. A public index isn't published yet.
+            No catalogue sources configured. To browse one, start Pyro with <code>PYRO_PLUGIN_SOURCES=&quot;&lt;name&gt; &lt;index-url&gt; &lt;public-key&gt;&quot;</code>{" "}
+            (see Docs › Plugins).
           </p>
         ) : (
           <>
             <Input.Search placeholder="Search plugins" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search plugins" allowClear loading={search.isFetching} />
             {search.error && <Alert type="error" showIcon title={search.error.message} />}
-            {search.data && search.data.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No plugins match" />}
+            {search.data?.errors.map((e) => (
+              <Alert key={e.source} type="warning" showIcon title={`${e.source} couldn't be loaded: ${e.error}`} />
+            ))}
+            {search.data && search.data.entries.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No plugins match" />}
             <ul className="index-list">
-              {search.data?.map((e) => (
-                <li key={e.name}>
+              {search.data?.entries.map((e) => (
+                <li key={`${e.source}/${e.name}`}>
                   <div>
                     <strong>{e.title || e.name}</strong> <span className="muted small mono">{e.version}</span>
+                    <div className="index-meta">
+                      <SignerBadge provenance={{ signer: e.signer, author: e.author, verified: e.verified }} />
+                      {sources.length > 1 && <span className="muted small">from {e.source}</span>}
+                    </div>
                     {e.description && <p className="muted small">{e.description}</p>}
+                    {e.repository && /^https?:\/\//i.test(e.repository) && (
+                      <p className="small">
+                        <a href={e.repository} target="_blank" rel="noreferrer noopener">
+                          Repository
+                        </a>
+                      </p>
+                    )}
                   </div>
-                  <Button
-                    disabled={busy}
-                    onClick={async () => {
-                      setBusy(true);
-                      setError(null);
-                      try {
-                        await done((await api.installFromIndex(e.name, e.version)).name);
-                      } catch (err) {
-                        setError((err as Error).message);
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
-                  >
+                  <Button disabled={busy} onClick={() => install((replace) => api.installFromIndex(e.name, e.version, e.source, replace))}>
                     Install
                   </Button>
                 </li>

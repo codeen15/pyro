@@ -15,7 +15,44 @@ Plugin request types work everywhere HTTP does: the editor, collection runs and 
 
 In the **Plugins** sidebar tab press **Install plugin**. You can:
 - **choose a file:** a `.pyro-plugin` or `.zip` archive;
-- **search the plugin index**, when one is configured.
+- **install from the plugin catalogue**, when a catalogue source is configured: search it and
+  press **Install** on a plugin.
+
+### The catalogue and who signed a plugin
+
+The catalogue lists the plugins of every source you trust. Add a source by starting Pyro with
+`PYRO_PLUGIN_SOURCES`: a name, the URL of the source's `index.json` and its public key (the
+publisher gives you this line; `pyro plugin keygen` prints it for them):
+
+```sh
+PYRO_PLUGIN_SOURCES="Acme https://plugins.acme.internal/index.json RWQ...key" pyro serve
+```
+
+Separate several sources with `;`. `PYRO_PLUGIN_INDEX=<url>` adds one source without a key,
+named `Custom`. With more than one source, each catalogue entry says which one it is from. A
+source that can't be reached shows `<source> couldn't be loaded: <error>` above the list; the
+others still work.
+
+Each plugin, in the catalogue and on its page, carries a badge saying who vouches for it:
+
+| Badge | Means |
+|---|---|
+| **Approved by Pyro** | Signed with the key of Pyro's official catalogue |
+| **Signed by \<source\>** | Signed with the key of that catalogue source (`Signed by Acme`) |
+| **Unsigned** | No source you trust signed this archive: a file or folder you installed yourself, or a plugin from a source without a key. It may be fine, but nothing vouches for who made it |
+
+Beside a signed badge is the plugin's **author** (for example `github:alice`), taken from the
+signature, so it can't be changed without breaking it. The title, description and repository
+link in the catalogue come from the index and aren't signed. An archive you upload that a source
+lists is recognised by its checksum and shows that source's badge; when a source couldn't be
+reached to check it, Pyro says so and installs it as Unsigned. A plugin whose signature doesn't
+verify is refused, never installed as Unsigned. The approval panel on a plugin's page repeats the
+badge (`Signed: Signed by Acme`), so you see who vouched for it before you approve.
+
+**Replacing a signed plugin.** Installing a version of a signed plugin that has a different
+signer, or none, asks first: **Replace redis-js?** *It's installed Signed by Acme. This version is
+Unsigned. You'll need to approve it again.* Press **Replace** to install it, or **Cancel** to keep
+the one you have. A plugin whose signer changes always needs approving again.
 
 From the command line:
 

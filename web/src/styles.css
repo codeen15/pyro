@@ -2837,6 +2837,19 @@ input[type="checkbox"] {
 .index-list p {
   margin: 2px 0 0;
 }
+.signer-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.index-meta,
+.plugin-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 4px;
+}
 
 /* ---------- Pages inside main ---------- */
 
