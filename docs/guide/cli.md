@@ -176,12 +176,12 @@ Manage plugins ([Plugins](plugins.md)).
 
 | Command | Does |
 |---|---|
-| `install <dir \| archive \| name[@version]>` | Install (`--yes` approves, `--index` sets the index URL) |
-| `list` | List installed plugins |
+| `install <dir \| archive \| name[@version]>` | Install a folder, an archive, or a plugin from the catalogue (below). `--yes` approves its permissions; `--force` replaces a plugin whose signer changes |
+| `list` | List installed plugins, with who signed each (`Approved by Pyro`, `Signed by <source>` or `Unsigned`) |
 | `approve <name>` | Review and approve a plugin's permissions |
 | `enable <name>`, `disable <name>` | Turn a plugin on or off |
 | `remove <name>` | Uninstall |
-| `search [query]` | Search the plugin index |
+| `search [query] [--index <url>]` | Search every catalogue source: name, version, signer, source and title. A source that can't be read prints `warning: <source>: <error>` and the others still answer |
 | `new <dir> [--lang go\|js] --kind protocol\|auth\|processor --id <id>` | Create a plugin from a template. Go (the default) uses the published Go SDK (`--sdk` uses a local SDK copy instead). `--lang js` writes `plugin.js` (a working example of the kind), `pyro-plugin.yaml` with `runtime: js`, a `pyro.d.ts` that gives editors the `pyro` API, and a README; nothing to build. Either way, `pyro plugin dev <dir>` is the next step |
 | `pack <dir>` | Package a built plugin as `.pyro-plugin` and print its sha256 |
 | `keygen [--out <base>]` | Make a signing key pair: `<base>.key` (encrypted private key) and `<base>.pub` (default base `pyro-signing`); refuses to overwrite; prints the public key and the `PYRO_PLUGIN_SOURCES` line for your users (below) |
@@ -189,6 +189,38 @@ Manage plugins ([Plugins](plugins.md)).
 | `index <dir> [--base-url <url>] [--out <file>]` | Build `index.json` from the archives in a directory (below) |
 | `test <dir \| name>` | Run one call of a plugin and print the result (below) |
 | `dev <dir>` | Rebuild and reinstall a plugin whenever its files change (below) |
+
+### Installing from the catalogue
+The catalogue is every plugin source you trust: the official Pyro source, the sources in
+`PYRO_PLUGIN_SOURCES` (each `<name> <index-url> [<public-key>...]`, separated by `;` or newlines)
+and `PYRO_PLUGIN_INDEX` (one unsigned source named `Custom`). A source with keys only lists, and
+only installs, archives signed with one of them.
+
+```sh
+export PYRO_PLUGIN_SOURCES="Acme https://plugins.acme.internal/index.json RWQ...key"
+pyro plugin search redis
+pyro plugin install redis-js                 # newest version, from the first source that has it
+pyro plugin install redis-js@0.1.0 --source Acme
+pyro plugin install redis-js-0.1.0.pyro-plugin   # checks redis-js-0.1.0.pyro-plugin.minisig
+```
+
+| Flag | Does |
+|---|---|
+| `--source <name>` | Install by name from this source only. Without it the first source that has the plugin wins, and if an earlier source can't be read the install stops rather than guess |
+| `--index <url>` | Use only this index, as the unsigned source `Custom` (install and search) |
+| `--sig <file>` | An archive's signature file (default `<archive>.minisig` when it exists). It must verify with the keys of one of your sources, or the install is refused; it is never installed as unsigned |
+| `--force` | Replace an installed signed plugin with one from a different signer, or an unsigned one |
+| `--yes`, `-y` | Approve the plugin's permissions without asking |
+
+An archive with no signature file is looked up in your keyed sources by checksum, so a file
+downloaded from a catalogue still shows who signed it. A folder is installed as `Unsigned`.
+After installing, Pyro prints `Signed by: <label> (author <author>)` (the author comes from the
+signature) or `Signed by: Unsigned`; installing from a source without keys also warns
+`warning: <name> from <source> is unsigned`. Replacing a plugin that was installed signed, with
+one from another signer or an unsigned one, stops with
+`<name> is installed Signed by Acme; this one is Unsigned. Pass --force to replace it`; a changed
+signer always needs approving again. `pyro plugin dev` and `pyro plugin test` replace an
+installed plugin with your local copy without asking.
 
 ### Signing and publishing a catalogue
 Sign your plugins so people can check who published them, and list them in an index you host.
@@ -279,6 +311,8 @@ Print the version and build information.
 | `PYRO_TOKEN` | `pyro run` / `pyro load --report-to`: a personal access token for the team server |
 | `PYRO_DATABASE_URL`, `PYRO_DATA_DIR`, `PYRO_HOST`, `PYRO_PORT`, `PYRO_PUBLIC_URL`, … | Team server settings; see [Team server](team-server.md#settings-from-env-and-the-environment) |
 | `PYRO_INFLUXDB_TOKEN` | InfluxDB 2.x output token |
-| `PYRO_PLUGIN_INDEX` | Plugin index URL |
+| `PYRO_PLUGIN_SOURCES` | Plugin catalogue sources: `<name> <index-url> [<public-key>...]` entries separated by `;` or newlines; a source with keys only accepts archives signed with them |
+| `PYRO_PLUGIN_OFFICIAL` | `off` leaves out the official Pyro plugin source |
+| `PYRO_PLUGIN_INDEX` | One more plugin index URL, as an unsigned source named `Custom` (after `PYRO_PLUGIN_SOURCES`) |
 | `PYRO_SIGNING_PASSWORD` | `pyro plugin keygen` and `sign`: the signing key's password (otherwise asked for) |
 | `PYRO_PLUGINS_DIR` | Where plugins are installed (default `~/.pyro/plugins`) |

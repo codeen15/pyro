@@ -22,7 +22,7 @@ From the command line:
 ```sh
 pyro plugin install tcp-0.1.0.pyro-plugin
 pyro plugin install ./plugins/examples/tcp        # a plugin folder
-pyro plugin install tcp                            # from the index ($PYRO_PLUGIN_INDEX)
+pyro plugin install tcp                            # from the catalogue (PYRO_PLUGIN_SOURCES, PYRO_PLUGIN_INDEX)
 pyro plugin list
 ```
 

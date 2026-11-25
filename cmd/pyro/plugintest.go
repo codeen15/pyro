@@ -164,7 +164,7 @@ func openForTest(arg string, cfg map[string]string) (*plugin.Manager, plugin.Inf
 			return nil, plugin.Info{}, noop, err
 		}
 		cleanup := func() { m.Close(); remove() }
-		info, err := m.InstallDir(arg, true)
+		info, err := m.InstallDirWith(arg, plugin.InstallOptions{Approve: true, Replace: true})
 		if err == nil && len(cfg) > 0 {
 			info, err = m.SetConfig(info.Name, cfg)
 		}

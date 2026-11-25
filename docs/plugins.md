@@ -260,12 +260,23 @@ pyro plugin pack .        # <name>-<version>.pyro-plugin and its sha256
 ```sh
 pyro plugin install ./plugins/examples/tcp        # a directory with the manifest + module
 pyro plugin install tcp-0.1.0.pyro-plugin         # an archive (zip)
-pyro plugin install tcp --index https://…/index.json
+pyro plugin install tcp                           # from the catalogue (first source that has it)
+pyro plugin install tcp@0.1.0 --source Acme       # from one source
+pyro plugin install tcp-0.1.0.pyro-plugin --sig tcp-0.1.0.pyro-plugin.minisig
+pyro plugin install tcp --index https://…/index.json  # this index only, as the unsigned source Custom
 pyro plugin list | approve <n> | enable <n> | disable <n> | remove <n>
-pyro plugin search [query] --index …
+pyro plugin search [query] [--index …]            # every source; unreadable ones are warnings
 pyro plugin pack <dir>                            # writes <name>-<version>.pyro-plugin, prints its sha256
 make plugins                                      # builds and packs the examples into plugins/dist
 ```
+Installs record their provenance (source, signer, signed author, key id). A catalogue install
+verifies the archive against its source's keys; an archive file is verified with its `--sig` (or
+`<archive>.minisig`) against every keyed source's keys and refused if none verifies it, or, with
+no signature file, looked up by sha256 in the keyed sources. Folders install as unsigned (Local).
+Replacing a plugin installed with a verified signature by a different signer or an unsigned one
+needs `--force` (`pyro plugin dev` and `test` always replace); any signer change resets approval.
+`list` shows the signer label (`Approved by Pyro`, `Signed by <source>`, `Unsigned`).
+
 Plugins install to `~/.pyro/plugins/<name>/` (or `$PYRO_PLUGINS_DIR`); approvals, enabled
 state and settings are in `state.json` there; compiled modules are cached in `cache/`.
 A running `pyro serve` picks up plugin changes made by the CLI within about a second, and the
@@ -291,7 +302,8 @@ An index is a JSON file; archive URLs may be relative to it, and every entry nee
 | `author` | Who the entry says published it. Pyro shows the author from the signature's signed comment, not this field, so a catalogue cannot claim a different one |
 | `repository` | Where the plugin's source code lives |
 
-Point Pyro at one with `--index` or `PYRO_PLUGIN_INDEX` (also used by `pyro serve` for the UI).
+The CLI reads indexes from the catalogue sources: `PYRO_PLUGIN_SOURCES` (below) and `PYRO_PLUGIN_INDEX`, a
+single unsigned source named `Custom`; `--index` uses one index alone. `pyro serve` uses `PYRO_PLUGIN_INDEX` for the UI.
 
 ## Signing and running your own catalogue
 Plugin archives are signed with [minisign](https://jedisct1.github.io/minisign/) (prehashed
