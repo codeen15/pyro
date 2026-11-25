@@ -315,28 +315,31 @@ func TestCatalogIdentify(t *testing.T) {
 	c := Catalog{Sources: []Source{{Name: "Acme", IndexURL: repo.url(), Keys: []PublicKey{pub}}}}
 	ctx := context.Background()
 
-	prov, errs, err := c.Identify(ctx, archive)
+	prov, note, errs, err := c.Identify(ctx, archive)
 	want := Provenance{Source: "Acme", Signer: "Acme", Author: "github:alice", KeyID: pub.ID(), Verified: true}
 	if err != nil || len(errs) != 0 || prov != want {
 		t.Fatalf("Identify = %+v, %+v, %v", prov, errs, err)
 	}
+	if note == nil || *note != testNote {
+		t.Fatalf("Identify note = %+v, want %+v", note, testNote)
+	}
 
-	prov, errs, err = c.Identify(ctx, []byte("something else"))
-	if err != nil || len(errs) != 0 || prov != (Provenance{}) {
+	prov, note, errs, err = c.Identify(ctx, []byte("something else"))
+	if err != nil || len(errs) != 0 || prov != (Provenance{}) || note != nil {
 		t.Fatalf("unknown bytes = %+v, %+v, %v", prov, errs, err)
 	}
 
 	// The entry's sha256 matches these bytes, but its signature covers others.
 	forged := []byte("forged archive")
 	repo.edit("tcp", func(e *IndexEntry) { e.SHA256 = Checksum(forged) })
-	if _, _, err := c.Identify(ctx, forged); err == nil {
+	if _, _, _, err := c.Identify(ctx, forged); err == nil {
 		t.Fatal("forged archive identified")
 	}
 
 	// An unreachable source is reported.
 	down := Catalog{Timeout: 200 * time.Millisecond, Sources: []Source{{Name: "Down", IndexURL: "http://127.0.0.1:1/index.json", Keys: []PublicKey{pub}}}}
-	prov, errs, err = down.Identify(ctx, archive)
-	if err != nil || prov != (Provenance{}) || len(errs) != 1 || errs[0].Source != "Down" {
+	prov, note, errs, err = down.Identify(ctx, archive)
+	if err != nil || prov != (Provenance{}) || note != nil || len(errs) != 1 || errs[0].Source != "Down" {
 		t.Fatalf("down = %+v, %+v, %v", prov, errs, err)
 	}
 }

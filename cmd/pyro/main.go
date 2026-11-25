@@ -33,6 +33,7 @@ import (
 	exportpm "github.com/codeen15/pyro/pkg/engine/exporter/postman"
 	"github.com/codeen15/pyro/pkg/engine/importer"
 	"github.com/codeen15/pyro/pkg/engine/importer/auto"
+	"github.com/codeen15/pyro/pkg/engine/plugin"
 	"github.com/codeen15/pyro/pkg/engine/protocol/httpdriver"
 	"github.com/codeen15/pyro/web"
 )
@@ -188,10 +189,14 @@ func serveCmd() *cobra.Command {
 				defer eng.Plugins.Close()
 				defer watchPlugins(ctx, eng.Plugins)()
 			}
+			pluginSources, err := plugin.SourcesFromEnv(os.Getenv)
+			if err != nil {
+				return err
+			}
 			api := server.New(server.Config{
 				Workspace: ws, Engine: eng, History: hist, Token: token, UI: web.Dist(),
-				PluginIndex: os.Getenv("PYRO_PLUGIN_INDEX"),
-				Agents:      agents, AgentToken: agentToken, AgentInsecure: agentInsecure, Outputs: outs,
+				PluginSources: pluginSources,
+				Agents:        agents, AgentToken: agentToken, AgentInsecure: agentInsecure, Outputs: outs,
 				AnyHost: !isLoopback(host),
 			})
 			defer api.Close()

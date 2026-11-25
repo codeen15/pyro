@@ -24,6 +24,7 @@ import (
 	"github.com/codeen15/pyro/pkg/engine"
 	"github.com/codeen15/pyro/pkg/engine/agent"
 	"github.com/codeen15/pyro/pkg/engine/model"
+	"github.com/codeen15/pyro/pkg/engine/plugin"
 )
 
 // TokenHeader carries the per-launch session token. The UI receives the token
@@ -35,8 +36,9 @@ type Config struct {
 	Engine    *engine.Engine
 	// History is optional; when nil, sends aren't recorded.
 	History *history.Store
-	// PluginIndex is the plugin catalogue URL ($PYRO_PLUGIN_INDEX), if any.
-	PluginIndex string
+	// PluginSources are the plugin catalogue sources, in priority order
+	// (plugin.SourcesFromEnv); none means no catalogue.
+	PluginSources []plugin.Source
 	// Agents are load agents (host:port) for distributed load tests, with
 	// the token they require.
 	Agents        []string
@@ -489,6 +491,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// writeErrorBody is writeError with extra fields (a machine-readable code and
+// whatever the client needs to act on it).
+func writeErrorBody(w http.ResponseWriter, status int, body map[string]any) {
+	writeJSON(w, status, body)
 }
 
 // SPA serves static files and falls back to index.html for client-side

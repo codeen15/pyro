@@ -303,7 +303,7 @@ An index is a JSON file; archive URLs may be relative to it, and every entry nee
 | `repository` | Where the plugin's source code lives |
 
 The CLI reads indexes from the catalogue sources: `PYRO_PLUGIN_SOURCES` (below) and `PYRO_PLUGIN_INDEX`, a
-single unsigned source named `Custom`; `--index` uses one index alone. `pyro serve` uses `PYRO_PLUGIN_INDEX` for the UI.
+single unsigned source named `Custom`; `--index` uses one index alone. `pyro serve` and the team server read the same sources for the REST API and the UI (`GET /plugins/index`, `POST /plugins/index/install`; see `docs/api.md`), and refuse to start when `PYRO_PLUGIN_SOURCES` is malformed.
 
 ## Signing and running your own catalogue
 Plugin archives are signed with [minisign](https://jedisct1.github.io/minisign/) (prehashed

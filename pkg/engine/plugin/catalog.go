@@ -270,10 +270,11 @@ func (c Catalog) Download(ctx context.Context, l Listing) ([]byte, Provenance, *
 
 // Identify looks an archive up by sha256 in the keyed sources (in order), so
 // a plugin installed from a file can still show who signed it. A match whose
-// signature does not verify against the bytes is an error. No match gives a
-// zero (unsigned) Provenance, with the errors of the sources that could not
-// be read.
-func (c Catalog) Identify(ctx context.Context, archive []byte) (Provenance, []SourceError, error) {
+// signature does not verify against the bytes is an error. A match also
+// returns the signed note, for the manifest check at install (InstallOptions
+// Expect). No match gives a zero (unsigned) Provenance and a nil note, with
+// the errors of the sources that could not be read.
+func (c Catalog) Identify(ctx context.Context, archive []byte) (Provenance, *Note, []SourceError, error) {
 	var keyed []Source
 	for _, s := range c.Sources {
 		if s.Keyed() {
@@ -293,10 +294,10 @@ func (c Catalog) Identify(ctx context.Context, archive []byte) (Provenance, []So
 				err = noteMatches(n, l.Name, l.Version, l.Author)
 			}
 			if err != nil {
-				return Provenance{}, errs, fmt.Errorf("archive matches %s@%s in %s, but its signature does not verify: %w", l.Name, l.Version, r.src.Name, err)
+				return Provenance{}, nil, errs, fmt.Errorf("archive matches %s@%s in %s, but its signature does not verify: %w", l.Name, l.Version, r.src.Name, err)
 			}
-			return Provenance{Source: r.src.Name, Signer: r.src.Signer(), Author: n.Author, KeyID: k.ID(), Verified: true}, errs, nil
+			return Provenance{Source: r.src.Name, Signer: r.src.Signer(), Author: n.Author, KeyID: k.ID(), Verified: true}, &n, errs, nil
 		}
 	}
-	return Provenance{}, errs, nil
+	return Provenance{}, nil, errs, nil
 }

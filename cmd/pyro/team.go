@@ -30,6 +30,7 @@ import (
 	"github.com/codeen15/pyro/internal/team"
 	"github.com/codeen15/pyro/internal/version"
 	"github.com/codeen15/pyro/pkg/engine"
+	"github.com/codeen15/pyro/pkg/engine/plugin"
 	"github.com/codeen15/pyro/pkg/engine/protocol/httpdriver"
 	"github.com/codeen15/pyro/web"
 )
@@ -248,6 +249,10 @@ func serveTeam(f *teamFlags, host string, port int, agents []string, agentToken 
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	pluginSources, err := plugin.SourcesFromEnv(os.Getenv)
+	if err != nil {
+		return err
+	}
 	plugins := openPlugins()
 	if plugins != nil {
 		defer plugins.Close()
@@ -262,7 +267,7 @@ func serveTeam(f *teamFlags, host string, port int, agents []string, agentToken 
 			eng := engine.New(httpdriver.New(httpdriver.Options{FileRoot: ws.Root}))
 			eng.Plugins = plugins
 			return server.Config{
-				Engine: eng, History: hist, PluginIndex: os.Getenv("PYRO_PLUGIN_INDEX"),
+				Engine: eng, History: hist, PluginSources: pluginSources,
 				Outputs: outs,
 			}
 		},

@@ -343,14 +343,14 @@ func installArchiveFile(ctx context.Context, m *plugin.Manager, cat plugin.Catal
 		}
 		o.Provenance, o.Expect = prov, &note
 	} else {
-		prov, errs, err := cat.Identify(ctx, data)
+		prov, note, errs, err := cat.Identify(ctx, data)
 		for _, e := range errs {
 			fmt.Fprintf(stderr, "warning: %s: %s\n", e.Source, e.Error)
 		}
 		if err != nil {
 			return plugin.Info{}, err
 		}
-		o.Provenance = prov
+		o.Provenance, o.Expect = prov, note
 	}
 	return m.InstallArchiveWith(data, o)
 }

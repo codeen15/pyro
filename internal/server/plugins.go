@@ -2,9 +2,11 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -23,7 +25,11 @@ func (s *Server) plugins(w http.ResponseWriter) *plugin.Manager {
 }
 
 func (s *Server) listPlugins(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"plugins": []plugin.Info{}, "available": false, "indexConfigured": s.cfg.PluginIndex != ""}
+	sources := make([]string, len(s.cfg.PluginSources))
+	for i, src := range s.cfg.PluginSources {
+		sources[i] = src.Name
+	}
+	out := map[string]any{"plugins": []plugin.Info{}, "available": false, "indexConfigured": len(sources) > 0, "sources": sources}
 	if s.cfg.Engine != nil && s.cfg.Engine.Plugins != nil {
 		out["plugins"] = s.cfg.Engine.Plugins.List()
 		out["available"] = true
@@ -32,8 +38,14 @@ func (s *Server) listPlugins(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// pluginInstallTimeout bounds catalogue lookups and downloads.
+const pluginInstallTimeout = 5 * time.Minute
+
 // installPlugin takes a plugin archive (.pyro-plugin / .zip) as the body.
-// The plugin is installed but needs approval before it can run.
+// The plugin is installed but needs approval before it can run. An archive
+// that a keyed catalogue source lists (by checksum) is installed as signed
+// by that source; replacing a verified plugin with another signer needs
+// ?replace=1.
 func (s *Server) installPlugin(w http.ResponseWriter, r *http.Request) {
 	m := s.plugins(w)
 	if m == nil {
@@ -44,12 +56,52 @@ func (s *Server) installPlugin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusRequestEntityTooLarge, "plugin archive is larger than 256 MB")
 		return
 	}
-	info, err := m.InstallArchive(data, false)
+	ctx, cancel := context.WithTimeout(r.Context(), pluginInstallTimeout)
+	defer cancel()
+	prov, note, unchecked, err := s.catalog().Identify(ctx, data)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusCreated, info)
+	info, err := m.InstallArchiveWith(data, plugin.InstallOptions{Provenance: prov, Expect: note, Replace: replaceRequested(r.URL.Query().Get("replace"))})
+	if err != nil {
+		writeInstallError(w, err)
+		return
+	}
+	if len(unchecked) == 0 {
+		writeJSON(w, http.StatusCreated, info)
+		return
+	}
+	// Sources that could not be read: the archive might be one of theirs.
+	names := make([]string, len(unchecked))
+	for i, e := range unchecked {
+		names[i] = e.Source
+	}
+	raw, _ := json.Marshal(info)
+	out := map[string]json.RawMessage{}
+	_ = json.Unmarshal(raw, &out)
+	out["unchecked"], _ = json.Marshal(names)
+	writeJSON(w, http.StatusCreated, out)
+}
+
+func replaceRequested(v string) bool {
+	switch strings.ToLower(v) {
+	case "1", "true", "yes":
+		return true
+	}
+	return false
+}
+
+func (s *Server) catalog() plugin.Catalog { return plugin.Catalog{Sources: s.cfg.PluginSources} }
+
+// writeInstallError answers a failed install: a signer change that needs
+// confirming is 409 with the details, anything else is 422.
+func writeInstallError(w http.ResponseWriter, err error) {
+	if sc := (*plugin.SignerChangedError)(nil); errors.As(err, &sc) {
+		writeErrorBody(w, http.StatusConflict, map[string]any{"error": sc.Error(), "code": "signer_changed", "from": sc.From, "to": sc.To})
+		return
+	}
+	writeError(w, http.StatusUnprocessableEntity, err.Error())
 }
 
 func (s *Server) pluginAction(w http.ResponseWriter, r *http.Request, f func(*plugin.Manager, string) (plugin.Info, error)) {
@@ -109,24 +161,28 @@ func (s *Server) removePlugin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) searchPluginIndex(w http.ResponseWriter, r *http.Request) {
-	if s.cfg.PluginIndex == "" {
-		writeError(w, http.StatusNotFound, "no plugin index configured (set PYRO_PLUGIN_INDEX before starting pyro serve)")
+	if len(s.cfg.PluginSources) == 0 {
+		writeError(w, http.StatusNotFound, "no plugin index configured (set PYRO_PLUGIN_SOURCES or PYRO_PLUGIN_INDEX before starting pyro serve)")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	idx, err := plugin.FetchIndex(ctx, s.cfg.PluginIndex)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
-		return
+	entries, errs := s.catalog().Search(ctx, r.URL.Query().Get("q"))
+	if entries == nil {
+		entries = []plugin.Listing{}
 	}
-	writeJSON(w, http.StatusOK, idx.Search(r.URL.Query().Get("q")))
+	if errs == nil {
+		errs = []plugin.SourceError{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"entries": entries, "errors": errs})
 }
 
 func (s *Server) installFromIndex(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name    string `json:"name"`
 		Version string `json:"version,omitempty"`
+		Source  string `json:"source,omitempty"`
+		Replace bool   `json:"replace,omitempty"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -135,31 +191,49 @@ func (s *Server) installFromIndex(w http.ResponseWriter, r *http.Request) {
 	if m == nil {
 		return
 	}
-	if s.cfg.PluginIndex == "" {
+	if len(s.cfg.PluginSources) == 0 {
 		writeError(w, http.StatusNotFound, "no plugin index configured")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	if body.Source != "" && !s.hasSource(body.Source) {
+		writeError(w, http.StatusNotFound, "unknown plugin source "+body.Source)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), pluginInstallTimeout)
 	defer cancel()
-	idx, err := plugin.FetchIndex(ctx, s.cfg.PluginIndex)
+	cat := s.catalog()
+	// Install what Find returned, never a listing built from the request.
+	l, err := cat.Find(ctx, body.Name, body.Version, body.Source)
+	if errors.Is(err, plugin.ErrNotFound) {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	e, ok := idx.Find(body.Name, body.Version)
-	if !ok {
-		writeError(w, http.StatusNotFound, "the index has no plugin "+body.Name)
-		return
-	}
-	data, err := idx.Download(ctx, e)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	info, err := m.InstallArchive(data, false)
-	if err != nil {
+	data, prov, note, err := cat.Download(ctx, l)
+	if errors.Is(err, plugin.ErrBadSignature) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	info, err := m.InstallArchiveWith(data, plugin.InstallOptions{Provenance: prov, Expect: note, Replace: body.Replace})
+	if err != nil {
+		writeInstallError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusCreated, info)
+}
+
+func (s *Server) hasSource(name string) bool {
+	for _, src := range s.cfg.PluginSources {
+		if strings.EqualFold(src.Name, name) {
+			return true
+		}
+	}
+	return false
 }
