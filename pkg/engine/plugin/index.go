@@ -33,6 +33,11 @@ type IndexEntry struct {
 	Kinds       []string `json:"kinds,omitempty"`
 	URL         string   `json:"url"`
 	SHA256      string   `json:"sha256"`
+	// Author is who the entry says published it. For a keyed source it must
+	// match the signed note; what is displayed comes from the note.
+	Author     string `json:"author,omitempty"`
+	Repository string `json:"repository,omitempty"` // the plugin's source code
+	Signature  string `json:"signature,omitempty"`  // the archive's .minisig text
 }
 
 const maxArchive = 256 << 20
