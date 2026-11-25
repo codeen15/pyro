@@ -55,6 +55,9 @@ type Info struct {
 	Config map[string]string `json:"settings,omitempty"`
 	Ready  bool              `json:"ready"`
 	Error  string            `json:"error,omitempty"`
+	// Provenance says where the plugin came from and who signed it (zero
+	// for plugins installed from a folder or file).
+	Provenance Provenance `json:"provenance"`
 }
 
 type loaded struct {
@@ -122,6 +125,9 @@ func (m *Manager) info(l *loaded) Info {
 		in.Enabled = ps.Enabled
 		in.Approved = ps.Approved != nil && ps.Approved.Equal(l.man.Capabilities) && ps.approvedMem() == l.man.Limits.MemoryMB
 		in.Config = ps.Config
+		if ps.Provenance != nil {
+			in.Provenance = *ps.Provenance
+		}
 	}
 	if l.err != nil {
 		in.Error = l.err.Error()
@@ -153,10 +159,50 @@ func (m *Manager) Get(name string) (Info, error) {
 	return m.info(l), nil
 }
 
+// InstallOptions tune an install.
+type InstallOptions struct {
+	// Approve approves the plugin's capabilities and memory limit.
+	Approve bool
+	// Provenance records where the archive came from and who signed it
+	// (zero = unsigned).
+	Provenance Provenance
+	// Expect, when set, is the name and version the archive's signature
+	// vouches for; an archive whose manifest says otherwise is refused.
+	Expect *Note
+	// Replace confirms an install that changes the signer of a plugin whose
+	// installed copy was verified (see SignerChangedError).
+	Replace bool
+}
+
+// SignerChangedError: the install would replace a verified plugin with one
+// signed by someone else (or by no one). From and To are display labels.
+type SignerChangedError struct{ Name, From, To string }
+
+func (e *SignerChangedError) Error() string {
+	return fmt.Sprintf("%s is installed %s; this one is %s", e.Name, e.From, e.To)
+}
+
+// SignerLabel is how p is shown to users: "Approved by Pyro", "Signed by
+// <signer>" or "Unsigned".
+func SignerLabel(p Provenance) string {
+	switch {
+	case p.Verified && p.Signer == "Pyro":
+		return "Approved by Pyro"
+	case p.Verified:
+		return "Signed by " + p.Signer
+	}
+	return "Unsigned"
+}
+
 // InstallDir installs (or upgrades) a plugin from a directory holding its
 // manifest and module. It is enabled but not usable until approved, unless
 // approve is true or the capabilities are unchanged from an earlier approval.
 func (m *Manager) InstallDir(src string, approve bool) (Info, error) {
+	return m.InstallDirWith(src, InstallOptions{Approve: approve})
+}
+
+// InstallDirWith is InstallDir with options.
+func (m *Manager) InstallDirWith(src string, o InstallOptions) (Info, error) {
 	data, err := os.ReadFile(filepath.Join(src, ManifestFile))
 	if err != nil {
 		return Info{}, fmt.Errorf("%s: %w", ManifestFile, err)
@@ -169,12 +215,17 @@ func (m *Manager) InstallDir(src string, approve bool) (Info, error) {
 	if err != nil {
 		return Info{}, fmt.Errorf("module %s: %w", man.Module, err)
 	}
-	return m.install(man, data, module, approve)
+	return m.install(man, data, module, o)
 }
 
 // InstallArchive installs a plugin from a zip archive (.zip or
 // .pyro-plugin) containing pyro-plugin.yaml and the module.
 func (m *Manager) InstallArchive(archive []byte, approve bool) (Info, error) {
+	return m.InstallArchiveWith(archive, InstallOptions{Approve: approve})
+}
+
+// InstallArchiveWith is InstallArchive with options.
+func (m *Manager) InstallArchiveWith(archive []byte, o InstallOptions) (Info, error) {
 	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
 	if err != nil {
 		return Info{}, fmt.Errorf("not a plugin archive (zip): %w", err)
@@ -211,10 +262,13 @@ func (m *Manager) InstallArchive(archive []byte, approve bool) (Info, error) {
 	if !ok {
 		return Info{}, fmt.Errorf("archive has no %s", man.Module)
 	}
-	return m.install(man, data, module, approve)
+	return m.install(man, data, module, o)
 }
 
-func (m *Manager) install(man *Manifest, manifest, module []byte, approve bool) (Info, error) {
+func (m *Manager) install(man *Manifest, manifest, module []byte, o InstallOptions) (Info, error) {
+	if o.Expect != nil && (o.Expect.Name != man.Name || o.Expect.Version != man.Version) {
+		return Info{}, fmt.Errorf("archive is %s %s, but its signature is for %s %s", man.Name, man.Version, o.Expect.Name, o.Expect.Version)
+	}
 	if man.IsJS() {
 		if err := checkScript(man.Module, module); err != nil {
 			return Info{}, err
@@ -240,7 +294,7 @@ func (m *Manager) install(man *Manifest, manifest, module []byte, approve bool) 
 	}
 
 	m.mu.Lock()
-	info, err := m.replace(man, tmp, dest, approve)
+	info, err := m.replace(man, tmp, dest, o)
 	m.mu.Unlock()
 	if info.Name != "" {
 		m.notify()
@@ -250,7 +304,14 @@ func (m *Manager) install(man *Manifest, manifest, module []byte, approve bool) 
 
 // replace moves an unpacked plugin into place and records it. The caller
 // holds m.mu. Info is empty when nothing changed on disk.
-func (m *Manager) replace(man *Manifest, tmp, dest string, approve bool) (Info, error) {
+func (m *Manager) replace(man *Manifest, tmp, dest string, o InstallOptions) (Info, error) {
+	// A verified plugin is not swapped for another signer without the
+	// caller's say-so; checked before anything on disk changes.
+	if ps := m.st.Plugins[man.Name]; ps != nil && ps.Provenance != nil {
+		if p := *ps.Provenance; p.Verified && p.Signer != o.Provenance.Signer && !o.Replace {
+			return Info{}, &SignerChangedError{Name: man.Name, From: SignerLabel(p), To: SignerLabel(o.Provenance)}
+		}
+	}
 	old := m.byNm[man.Name]
 	if old != nil && old.pool != nil {
 		old.pool.retire() // calls in flight finish on the old code
@@ -274,7 +335,21 @@ func (m *Manager) replace(man *Manifest, tmp, dest string, approve bool) (Info, 
 			ps = &pluginState{Enabled: true}
 			st.Plugins[man.Name] = ps
 		}
-		if approve {
+		// Approval belongs to whoever signed what was approved: any change
+		// of signer (an unsigned plugin has signer "") resets it.
+		oldSigner := ""
+		if ps.Provenance != nil {
+			oldSigner = ps.Provenance.Signer
+		}
+		if oldSigner != o.Provenance.Signer {
+			ps.Approved, ps.ApprovedMemoryMB = nil, 0
+		}
+		ps.Provenance = nil
+		if o.Provenance != (Provenance{}) {
+			prov := o.Provenance
+			ps.Provenance = &prov
+		}
+		if o.Approve {
 			caps := man.Capabilities
 			ps.Approved = &caps
 			ps.ApprovedMemoryMB = man.Limits.MemoryMB
