@@ -168,6 +168,9 @@ The repository's `.env.example` lists them all:
 | `PYRO_TLS_CERT`, `PYRO_TLS_KEY` | `--tls-cert`, `--tls-key` |
 | `PYRO_SIGNUP`, `PYRO_SIGNUP_DOMAINS` | `--signup`, `--signup-domain` (comma-separated) |
 | `PYRO_MAX_LOADS` | `--max-loads` |
+| `PYRO_PLUGIN_SOURCES` | plugin catalogue sources for the Plugins tab: `<name> <index-url> [<public-key>...]` entries separated by `;` ([Plugins](plugins.md#the-catalogue-and-who-signed-a-plugin)); an invalid one stops the server at startup |
+| `PYRO_PLUGIN_OFFICIAL` | `off` leaves out the official Pyro plugin catalogue |
+| `PYRO_PLUGIN_INDEX` | one more plugin index URL, as an unsigned source named `Custom` |
 | `PYRO_JWT_SECRET` | the key that signs sign-in tokens (default: `<data>/jwt.secret`) |
 | `PYRO_LDAP_URL`, `PYRO_LDAP_BIND_DN`, `PYRO_LDAP_BIND_PASSWORD`, `PYRO_LDAP_BASE_DN`, `PYRO_LDAP_USER_FILTER`, `PYRO_LDAP_ADMIN_GROUP` | the `ldap` settings ([LDAP](#ldap--active-directory)) |
 | `PYRO_OIDC_<ID>_SECRET` | an SSO provider's client secret ([single sign-on](#single-sign-on-openid-connect)) |

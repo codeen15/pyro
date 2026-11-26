@@ -37,7 +37,7 @@ Each plugin, in the catalogue and on its page, carries a badge saying who vouche
 
 | Badge | Means |
 |---|---|
-| **Approved by Pyro** | Signed with the key of Pyro's official catalogue |
+| **Approved by Pyro** | Signed with the key of Pyro's official catalogue (once the official catalogue is live; until then no plugin carries this badge) |
 | **Signed by \<source\>** | Signed with the key of that catalogue source (`Signed by Acme`) |
 | **Unsigned** | No source you trust signed this archive: a file or folder you installed yourself, or a plugin from a source without a key. It may be fine, but nothing vouches for who made it |
 
@@ -47,11 +47,11 @@ link in the catalogue come from the index and aren't signed. An archive you uplo
 lists is recognised by its checksum and shows that source's badge; when a source couldn't be
 reached to check it, Pyro says so and installs it as Unsigned. A plugin whose signature doesn't
 verify is refused, never installed as Unsigned. The approval panel on a plugin's page repeats the
-badge (`Signed: Signed by Acme`), so you see who vouched for it before you approve.
+badge (`Signer: Signed by Acme`), so you see who vouched for it before you approve.
 
 **Replacing a signed plugin.** Installing a version of a signed plugin that has a different
-signer, or none, asks first: **Replace redis-js?** *It's installed Signed by Acme. This version is
-Unsigned. You'll need to approve it again.* Press **Replace** to install it, or **Cancel** to keep
+signer, or none, asks first: **Replace redis-js?** *The installed version is Signed by Acme. This
+one is Unsigned. You'll need to approve it again.* Press **Replace** to install it, or **Cancel** to keep
 the one you have. A plugin whose signer changes always needs approving again.
 
 From the command line:
@@ -161,11 +161,11 @@ To let people see who published it, sign the archive and list it in a catalogue 
 [Command line](cli.md#signing-and-publishing-a-catalogue) and
 [the reference](../plugins.md#signing-and-running-your-own-catalogue)).
 
-To have your plugin listed in Pyro's official catalogue (shown as **Approved by Pyro**), open a
-pull request on the `codeen15/pyro-plugins` repository: add a `plugins/<name>/` folder with your
-manifest, source and a `plugin.meta.yaml` saying `author: github:<your-handle>`, and bump
-`version` for every later change. Its checks build and install the plugin, and a maintainer
-reviews the source and the permissions it asks for (see
+Pyro's official plugin catalogue isn't live yet. Once it is, a plugin listed there shows as
+**Approved by Pyro**, and you'll be able to submit yours with a pull request on its repository:
+add a `plugins/<name>/` folder with your manifest, source and a `plugin.meta.yaml` saying
+`author: github:<your-handle>`, and bump `version` for every later change. Its checks will build and install the plugin, and a maintainer
+will review the source and the permissions it asks for (see
 [the reference](../plugins.md#publishing-to-the-official-catalogue)).
 
 A Go processor, for example:

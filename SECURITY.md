@@ -102,11 +102,24 @@ generate a lot of traffic. Its defences, by boundary:
 - Unsigned plugins (local folders, sources with no key, archives not recognised from a source)
   are labelled as such and still need capability approval like any other.
 - A signature that fails to verify is refused, never installed as unsigned. Listing checks the
-  signed note and install checks the archive again, so a tampered index or download fails.
+  signed note: an entry that fails it is left out of the listing (and the source reported).
+  Install checks the archive's signature again, and a bad archive signature fails the install,
+  so a tampered index or download fails.
+- An upload made while a keyed source can't be reached can't be matched to that source, so it
+  installs as Unsigned and the response names the source (`unchecked`); install it from the
+  catalogue once the source is back to record its signer. On the CLI, an `<archive>.minisig`
+  whose key no configured source has is not checked (with a warning) and the archive installs
+  as Unsigned unless a source lists it; a `--sig` file must verify.
 - Replacing a plugin whose signature was verified with one from a different signer, or with an
   unsigned one, asks for confirmation (API: `409 signer_changed`) and then needs capability
-  approval again, even when the permissions are the same.
-- The official source is built in but stays inert until its URL and keys are filled in; other
+  approval again, even when the permissions are the same. Any signer change resets approval,
+  including Unsigned to signed (which needs no confirmation).
+- The recorded signer is the source's name from the configuration, not something in the key or
+  the archive. Keep the same sources configuration (names and keys) for every process that
+  shares a plugins folder (the CLI, `pyro serve`, the team server, agents), or the same plugin
+  shows a different signer, or none, depending on who installed it.
+- The official source is built in but stays inert until its URL and keys are filled in (a
+  release build with an invalid URL or key fails at startup rather than dropping it); other
   sources come from `PYRO_PLUGIN_SOURCES`, `PYRO_PLUGIN_OFFICIAL` and `PYRO_PLUGIN_INDEX`
   (the environment, so only whoever runs the server adds one). An install with no source named
   fails closed if a higher-priority source can't be reached, rather than falling through.
@@ -115,8 +128,9 @@ generate a lot of traffic. Its defences, by boundary:
   without its key, can drop an entry so an install with no source named falls through to a
   lower-priority source; name the source (`--source`, or the source in the UI) to avoid that.
 - Registry maintainers (`deploy/plugin-registry`): the signing key lives in a `plugin-signing`
-  environment limited to `main`, and only the publish job uses it; pull request jobs never see
-  it and only build and check plugins.
+  environment limited to `main`, and only the publish workflow's `sign` job uses it. That job
+  signs the archives the `build` job hands over as an artifact and never runs plugin code; the
+  build job and pull request jobs build and test plugins without any secrets.
 
 **Distributed agents (`pyro agent`)**
 - Require a bearer token (random if not given) and run one test at a time.

@@ -32,7 +32,8 @@ archives and deploys `index.json`. Only the current version of each plugin is li
 
 1. Create the repository `codeen15/pyro-plugins` and copy this folder's contents into it (the
    `.github/` folder included). Set `PYRO_VERSION` in both workflows to a commit or release tag of
-   Pyro that has `pyro plugin pack`, `sign` and `index`.
+   Pyro that has `pyro plugin pack`, `sign` and `index`, and keep their `go-version` at the Go
+   minor in that version's `go.mod`.
 2. Make the signing key (about 2 s and 1 GiB of RAM; pick a long password):
    ```sh
    PYRO_SIGNING_PASSWORD='<password>' pyro plugin keygen --out pyro-plugins
@@ -41,7 +42,10 @@ archives and deploys `index.json`. Only the current version of each plugin is li
 3. Create an environment named `plugin-signing` (Settings, Environments) and limit its
    deployment branches to `main`. Add two secrets to it (not to the repository):
    `PYRO_SIGNING_KEY` (the whole content of `pyro-plugins.key`) and `PYRO_SIGNING_PASSWORD`.
-   Only the publish job uses this environment, so only runs on `main` can read them.
+   Only the **sign** job of **Publish catalogue** uses this environment, so only runs on `main`
+   can read them. The **build** job before it builds and tests the plugins with no secrets and
+   hands the archives over as a workflow artifact; the sign job signs them and writes the index
+   without running any plugin code.
 4. Enable Pages (Settings, Pages, Source: GitHub Actions) and protect `main` (require review,
    require the **Check plugins** workflow).
 5. Run **Publish catalogue** once (Actions, Run workflow). The index is then at

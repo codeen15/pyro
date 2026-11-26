@@ -266,13 +266,16 @@ pyro plugin install tcp-0.1.0.pyro-plugin --sig tcp-0.1.0.pyro-plugin.minisig
 pyro plugin install tcp --index https://…/index.json  # this index only, as the unsigned source Custom
 pyro plugin list | approve <n> | enable <n> | disable <n> | remove <n>
 pyro plugin search [query] [--index …]            # every source; unreadable ones are warnings
-pyro plugin pack <dir>                            # writes <name>-<version>.pyro-plugin, prints its sha256
+pyro plugin pack <dir>                            # writes <name>-<version>.pyro-plugin (same bytes every time), prints its sha256
 make plugins                                      # builds and packs the examples into plugins/dist
 ```
 Installs record their provenance (source, signer, signed author, key id). A catalogue install
-verifies the archive against its source's keys; an archive file is verified with its `--sig` (or
-`<archive>.minisig`) against every keyed source's keys and refused if none verifies it, or, with
-no signature file, looked up by sha256 in the keyed sources. Folders install as unsigned (Local).
+verifies the archive against its source's keys. An archive file's `--sig` must verify against a
+keyed source's keys or the install is refused. Without `--sig`, an `<archive>.minisig` beside it
+is verified the same way when a keyed source has its key (a failed check is refused); when no
+source has the key it is not checked (a warning says so). An archive with no checked signature is
+looked up by sha256 in the keyed sources, and installs as Unsigned if none lists it. Folders
+install as Unsigned.
 Replacing a plugin installed with a verified signature by a different signer or an unsigned one
 needs `--force` (`pyro plugin dev` and `test` always replace); any signer change resets approval.
 `list` shows the signer label (`Approved by Pyro`, `Signed by <source>`, `Unsigned`).
@@ -363,8 +366,9 @@ the code does.
 ## Setting up the catalogue (maintainers)
 `deploy/plugin-registry/` in the Pyro repository is the template for the `pyro-plugins`
 repository: the build script, a `check.yml` (pull requests: build what changed, require a
-version bump and a valid `plugin.meta.yaml`), a `publish.yml` (pushes to `main`: build all,
-sign, index, deploy to Pages), CODEOWNERS, a pull request template and a README. Nothing in it
+version bump and a valid `plugin.meta.yaml`), a `publish.yml` (pushes to `main`: a `build` job
+builds and tests every plugin with no secrets, a `sign` job signs the archives it hands over and
+writes the index, and `deploy` publishes to Pages), CODEOWNERS, a pull request template and a README. Nothing in it
 runs in the Pyro repository's own CI; GitHub only reads workflows from the root `.github/`.
 
 One-time setup, also in the template's README:
@@ -374,15 +378,19 @@ One-time setup, also in the template's README:
    file as an offline backup.
 3. Create a GitHub environment `plugin-signing` limited to the `main` branch and add the
    secrets `PYRO_SIGNING_KEY` (the content of the `.key` file) and `PYRO_SIGNING_PASSWORD` to
-   it. Only the publish job uses that environment. It writes the key to a temporary file with
+   it. Only the publish workflow's `sign` job uses that environment, and it never runs plugin
+   code (it takes the built archives as an artifact). It writes the key to a temporary file with
    mode 0600, signs each archive with `--author` from its `plugin.meta.yaml`, and deletes the
    file; neither value is printed.
 4. Enable Pages with the GitHub Actions source and run **Publish catalogue** once.
 5. Put the Pages `index.json` URL and the public key into `officialIndexURL` and `officialKeys`
    in `pkg/engine/plugin/source.go` and release Pyro (see `docs/releasing.md`). Until both are
-   set the official source is inert.
+   set the official source is inert. Once set, an invalid value (a URL that isn't https, a key
+   that doesn't parse) makes every command that reads the sources fail at startup
+   (`plugin.CheckOfficial`), unless `PYRO_PLUGIN_OFFICIAL=off`.
 
-Both workflows install Pyro with `go install github.com/codeen15/pyro/cmd/pyro@$PYRO_VERSION`;
+Both workflows install Pyro with `go install github.com/codeen15/pyro/cmd/pyro@$PYRO_VERSION`
+using the Go minor of Pyro's `go.mod` (`go-version: '1.27.x'`; bump it with `PYRO_VERSION`);
 `PYRO_VERSION` is a commit and should move to the first release tag that includes the plugin
 commands. Since the index is rebuilt from the repository on each push, it lists only the
 current version of each plugin.
