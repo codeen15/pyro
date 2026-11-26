@@ -140,3 +140,43 @@ func TestSourcesFromEnvOrder(t *testing.T) {
 		t.Error("Official() should be false while empty")
 	}
 }
+
+func TestCheckOfficial(t *testing.T) {
+	k := testKeyText(t)
+	cases := []struct {
+		url, keys, want string
+	}{
+		{"", "", ""},
+		{"https://official.example/index.json", "", ""},
+		{"", k, ""},
+		{"https://official.example/index.json", k, ""},
+		{"https://official.example/index.json", "not-a-key", `built-in official plugin source: public key "not-a-key"`},
+		{"http://official.example/index.json", k, `built-in official plugin source: plugin source "Pyro": index URL "http://official.example/index.json" must use https`},
+	}
+	for _, c := range cases {
+		restore := SetOfficial(c.url, c.keys)
+		err := CheckOfficial()
+		_, envErr := SourcesFromEnv(env(nil))
+		_, offErr := SourcesFromEnv(env(map[string]string{"PYRO_PLUGIN_OFFICIAL": "off"}))
+		_, ok := Official()
+		restore()
+		if c.want == "" {
+			if err != nil || envErr != nil {
+				t.Errorf("%q %q: err = %v, SourcesFromEnv err = %v", c.url, c.keys, err, envErr)
+			}
+			continue
+		}
+		if err == nil || !strings.HasPrefix(err.Error(), c.want) {
+			t.Errorf("%q %q: err = %v, want prefix %q", c.url, c.keys, err, c.want)
+		}
+		if envErr == nil || envErr.Error() != err.Error() {
+			t.Errorf("%q %q: SourcesFromEnv err = %v", c.url, c.keys, envErr)
+		}
+		if offErr != nil {
+			t.Errorf("%q %q: with the official source off, err = %v", c.url, c.keys, offErr)
+		}
+		if ok {
+			t.Errorf("%q %q: Official() is usable", c.url, c.keys)
+		}
+	}
+}

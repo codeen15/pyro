@@ -45,16 +45,34 @@ func (s Source) Signer() string {
 }
 
 // Official returns the built-in official source. It reports false while its
-// URL or keys are empty or do not parse.
+// URL or keys are empty, or when they are invalid (CheckOfficial says why).
 func Official() (Source, bool) {
+	s, err := official()
+	return s, err == nil && s.Name != ""
+}
+
+// CheckOfficial reports an invalid built-in official source: a URL that is
+// not https (plain http only on loopback) or a key that does not parse. It is
+// nil while the source is inert (URL or keys empty). SourcesFromEnv calls it,
+// so a bad release build fails at startup instead of silently dropping the
+// official catalogue.
+func CheckOfficial() error {
+	_, err := official()
+	return err
+}
+
+func official() (Source, error) {
 	if officialIndexURL == "" || strings.TrimSpace(officialKeys) == "" {
-		return Source{}, false
+		return Source{}, nil
+	}
+	if err := checkSourceURL(OfficialName, officialIndexURL); err != nil {
+		return Source{}, fmt.Errorf("built-in official plugin source: %w", err)
 	}
 	keys, err := parseKeys(strings.Fields(officialKeys))
 	if err != nil {
-		return Source{}, false
+		return Source{}, fmt.Errorf("built-in official plugin source: %w", err)
 	}
-	return Source{Name: OfficialName, IndexURL: officialIndexURL, Keys: keys}, true
+	return Source{Name: OfficialName, IndexURL: officialIndexURL, Keys: keys}, nil
 }
 
 // ParseSources reads the PYRO_PLUGIN_SOURCES syntax: entries separated by ";"
@@ -92,14 +110,19 @@ func ParseSources(spec string) ([]Source, error) {
 }
 
 // SourcesFromEnv builds the catalogue sources in install order: the official
-// source (unless PYRO_PLUGIN_OFFICIAL is off, false or 0), then
+// source (unless PYRO_PLUGIN_OFFICIAL is off, false or 0; an invalid built-in
+// official source is an error, see CheckOfficial), then
 // PYRO_PLUGIN_SOURCES, then PYRO_PLUGIN_INDEX as a keyless source named Custom.
 func SourcesFromEnv(getenv func(string) string) ([]Source, error) {
 	var out []Source
 	switch strings.ToLower(strings.TrimSpace(getenv("PYRO_PLUGIN_OFFICIAL"))) {
 	case "off", "false", "0":
 	default:
-		if s, ok := Official(); ok {
+		s, err := official()
+		if err != nil {
+			return nil, err
+		}
+		if s.Name != "" {
 			out = append(out, s)
 		}
 	}
