@@ -789,12 +789,14 @@ export interface SourceError {
 /** An installed plugin; `unchecked` names keyed sources that couldn't be read to check an upload. */
 export type InstalledPlugin = PluginInfo & { unchecked?: string[] };
 
-/** The 409 body when an install would change an installed plugin's signer. */
+/** The 409 body when an install would change an installed plugin's signer;
+ * `unchecked` names keyed sources that couldn't be read to check an upload. */
 export interface SignerChanged {
   code: "signer_changed";
   name: string;
   from: string;
   to: string;
+  unchecked?: string[];
 }
 
 export function signerChanged(e: unknown): SignerChanged | null {

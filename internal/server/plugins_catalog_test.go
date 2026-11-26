@@ -361,3 +361,17 @@ func TestAPIUploadReportsUncheckedSources(t *testing.T) {
 		t.Fatalf("response: %s (%s)", body, time.Since(start))
 	}
 }
+
+func TestAPIUploadConflictReportsUncheckedSources(t *testing.T) {
+	srv := catalogueServer(t)
+	down := plugin.Source{Name: "Down", IndexURL: "http://127.0.0.1:1/index.json", Keys: []plugin.PublicKey{catalogueFixture.pub}}
+	ts := pluginServer(t, acme(t, srv), down)
+	if res, body := do(t, ts, "POST", "/api/v1/plugins", string(catalogueFixture.signed), true); res.StatusCode != 201 {
+		t.Fatalf("upload: %d %s", res.StatusCode, body)
+	}
+	res, body := do(t, ts, "POST", "/api/v1/plugins", string(catalogueFixture.unsigned), true)
+	m := decodeBody(t, body)
+	if res.StatusCode != 409 || m["code"] != "signer_changed" || fmt.Sprint(m["unchecked"]) != "[Down]" {
+		t.Fatalf("conflict: %d %s", res.StatusCode, body)
+	}
+}

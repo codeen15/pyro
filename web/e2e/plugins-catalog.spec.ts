@@ -39,7 +39,7 @@ test("installs a plugin from the catalogue and shows who signed it", async ({ pa
     const head = page.locator(".plugin-head");
     // Installing compiles the plugin, which can take a while.
     await expect(head.getByText("Signed by Acme")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("Signed: Signed by Acme")).toBeVisible();
+    await expect(page.getByText("Signer: Signed by Acme")).toBeVisible();
     await page.getByRole("button", { name: "Approve these capabilities" }).click();
     await expect(head.getByText("Ready")).toBeVisible();
 
@@ -48,7 +48,7 @@ test("installs a plugin from the catalogue and shows who signed it", async ({ pa
     await page.locator('input[type="file"]').setInputFiles(unsigned.file);
     const dialog = page.getByRole("dialog").filter({ hasText: "Replace redis-js?" });
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("It's installed Signed by Acme. This version is Unsigned. You'll need to approve it again.");
+    await expect(dialog).toContainText("The installed version is Signed by Acme. This one is Unsigned. You'll need to approve it again.");
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeHidden();
     // The refused upload's 409 is expected.

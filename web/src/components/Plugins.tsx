@@ -267,9 +267,9 @@ export function PluginPage({ name }: { name: string }) {
               <>
                 <p>Plugins run sandboxed and can't touch files or other hosts. Approve only plugins you trust.</p>
                 <p>
-                  Signed: {signerLabel(p.provenance)}
+                  Signer: {signerLabel(p.provenance)}
                   {p.provenance?.verified && p.provenance.author && <> (author {p.provenance.author})</>}
-                  {!p.provenance?.verified && <span className="muted">. No catalogue source vouches for this archive.</span>}
+                  {!p.provenance?.verified && <span className="muted">. No source you trust signed it.</span>}
                 </p>
                 <Button type="primary" onClick={() => approve.mutate()} loading={approve.isPending}>
                   Approve these capabilities
@@ -401,7 +401,9 @@ export function InstallPlugin() {
       if (!sc) return fail(e);
       modal.confirm({
         title: `Replace ${sc.name}?`,
-        content: `It's installed ${sc.from}. This version is ${sc.to}. You'll need to approve it again.`,
+        content:
+          `The installed version is ${sc.from}. This one is ${sc.to}. You'll need to approve it again.` +
+          (sc.unchecked?.length ? ` Couldn't reach ${sc.unchecked.join(", ")} to check its signature.` : ""),
         okText: "Replace",
         onOk: async () => {
           try {

@@ -58,29 +58,29 @@ func (s *Server) installPlugin(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), pluginInstallTimeout)
 	defer cancel()
-	prov, note, unchecked, err := s.catalog().Identify(ctx, data)
+	prov, note, failed, err := s.catalog().Identify(ctx, data)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	// Sources that could not be read: the archive might be one of theirs.
+	var unchecked []string
+	for _, e := range failed {
+		unchecked = append(unchecked, e.Source)
+	}
 	info, err := m.InstallArchiveWith(data, plugin.InstallOptions{Provenance: prov, Expect: note, Replace: replaceRequested(r.URL.Query().Get("replace"))})
 	if err != nil {
-		writeInstallError(w, err)
+		writeInstallError(w, err, unchecked)
 		return
 	}
 	if len(unchecked) == 0 {
 		writeJSON(w, http.StatusCreated, info)
 		return
 	}
-	// Sources that could not be read: the archive might be one of theirs.
-	names := make([]string, len(unchecked))
-	for i, e := range unchecked {
-		names[i] = e.Source
-	}
 	raw, _ := json.Marshal(info)
 	out := map[string]json.RawMessage{}
 	_ = json.Unmarshal(raw, &out)
-	out["unchecked"], _ = json.Marshal(names)
+	out["unchecked"], _ = json.Marshal(unchecked)
 	writeJSON(w, http.StatusCreated, out)
 }
 
@@ -95,10 +95,15 @@ func replaceRequested(v string) bool {
 func (s *Server) catalog() plugin.Catalog { return plugin.Catalog{Sources: s.cfg.PluginSources} }
 
 // writeInstallError answers a failed install: a signer change that needs
-// confirming is 409 with the details, anything else is 422.
-func writeInstallError(w http.ResponseWriter, err error) {
+// confirming is 409 with the details (and the sources that could not be
+// read, when any), anything else is 422.
+func writeInstallError(w http.ResponseWriter, err error, unchecked []string) {
 	if sc := (*plugin.SignerChangedError)(nil); errors.As(err, &sc) {
-		writeErrorBody(w, http.StatusConflict, map[string]any{"error": sc.Error(), "code": "signer_changed", "name": sc.Name, "from": sc.From, "to": sc.To})
+		body := map[string]any{"error": sc.Error(), "code": "signer_changed", "name": sc.Name, "from": sc.From, "to": sc.To}
+		if len(unchecked) > 0 {
+			body["unchecked"] = unchecked
+		}
+		writeErrorBody(w, http.StatusConflict, body)
 		return
 	}
 	writeError(w, http.StatusUnprocessableEntity, err.Error())
@@ -228,7 +233,7 @@ func (s *Server) installFromIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	info, err := m.InstallArchiveWith(data, plugin.InstallOptions{Provenance: prov, Expect: note, Replace: body.Replace})
 	if err != nil {
-		writeInstallError(w, err)
+		writeInstallError(w, err, nil)
 		return
 	}
 	writeJSON(w, http.StatusCreated, info)
