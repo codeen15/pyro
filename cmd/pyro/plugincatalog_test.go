@@ -298,3 +298,75 @@ func TestPluginDevReplacesSignedPlugin(t *testing.T) {
 		t.Errorf("list row = %q", row)
 	}
 }
+
+// copyArchive copies archive (and, with sig, its .minisig) into a new folder
+// and returns the copy's path.
+func copyArchive(t *testing.T, archive, sig string) string {
+	t.Helper()
+	dst := filepath.Join(t.TempDir(), filepath.Base(archive))
+	b, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if sig != "" {
+		s, err := os.ReadFile(sig)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst+".minisig", s, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dst
+}
+
+func TestCLIInstallArchiveAdjacentSigUnknownKey(t *testing.T) {
+	_, archive := signedCatalogue(t)
+	// No configured source has the signing key: the adjacent signature
+	// cannot be checked, so the archive installs as Unsigned with a warning.
+	t.Setenv("PYRO_PLUGIN_SOURCES", "")
+	copyPath := copyArchive(t, archive, archive+".minisig")
+	out, stderr, err := runPluginCmd(t, "install", copyPath, "--yes")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, stderr)
+	}
+	if want := "warning: " + copyPath + ".minisig not checked: no configured source has its key"; !strings.Contains(stderr, want) {
+		t.Errorf("stderr = %q, want %q", stderr, want)
+	}
+	if !strings.Contains(out, "Signer: Unsigned") {
+		t.Errorf("install output = %q", out)
+	}
+	if row := listRow(t); !strings.Contains(row, "Unsigned") {
+		t.Errorf("list row = %q", row)
+	}
+}
+
+func TestCLIInstallArchiveAdjacentSigTampered(t *testing.T) {
+	_, archive := signedCatalogue(t)
+	// The key is Acme's but the signature is for other bytes: refused.
+	other := signV2(t, t.TempDir())
+	copyPath := copyArchive(t, other, archive+".minisig")
+	_, _, err := runPluginCmd(t, "install", copyPath, "--yes")
+	if err == nil || !strings.Contains(err.Error(), copyPath+".minisig") {
+		t.Fatalf("err = %v", err)
+	}
+	if row := listRow(t); row != "" {
+		t.Errorf("installed anyway: %q", row)
+	}
+}
+
+func TestCLIInstallArchiveExplicitSigUnknownKey(t *testing.T) {
+	_, archive := signedCatalogue(t)
+	t.Setenv("PYRO_PLUGIN_SOURCES", "")
+	copyPath := copyArchive(t, archive, "")
+	_, _, err := runPluginCmd(t, "install", copyPath, "--sig", archive+".minisig", "--yes")
+	if err == nil || !strings.Contains(err.Error(), "no trusted plugin source has keys") {
+		t.Fatalf("err = %v", err)
+	}
+	if row := listRow(t); row != "" {
+		t.Errorf("installed anyway: %q", row)
+	}
+}

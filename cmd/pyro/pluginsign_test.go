@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"os"
@@ -181,5 +182,35 @@ func TestSignRejectsBadAuthor(t *testing.T) {
 	}
 	if _, err := os.Stat(archive + ".minisig"); err == nil {
 		t.Error("wrote a signature")
+	}
+}
+
+func TestPackIsDeterministic(t *testing.T) {
+	first, err := os.ReadFile(packExample(t, t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		again, err := os.ReadFile(packExample(t, t.TempDir()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(first, again) {
+			t.Fatalf("pack %d differs from the first", i+2)
+		}
+	}
+	zr, err := zip.NewReader(bytes.NewReader(first), int64(len(first)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, f := range zr.File {
+		names = append(names, f.Name)
+		if !f.Modified.Equal(packTime) {
+			t.Errorf("%s modified %v, want %v", f.Name, f.Modified, packTime)
+		}
+	}
+	if strings.Join(names, ",") != plugin.ManifestFile+",plugin.js" {
+		t.Errorf("entries = %v", names)
 	}
 }

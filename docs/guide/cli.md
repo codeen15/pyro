@@ -183,7 +183,7 @@ Manage plugins ([Plugins](plugins.md)).
 | `remove <name>` | Uninstall |
 | `search [query] [--index <url>]` | Search every catalogue source: name, version, signer, source and title. A source that can't be read prints `warning: <source>: <error>` and the others still answer |
 | `new <dir> [--lang go\|js] --kind protocol\|auth\|processor --id <id>` | Create a plugin from a template. Go (the default) uses the published Go SDK (`--sdk` uses a local SDK copy instead). `--lang js` writes `plugin.js` (a working example of the kind), `pyro-plugin.yaml` with `runtime: js`, a `pyro.d.ts` that gives editors the `pyro` API, and a README; nothing to build. Either way, `pyro plugin dev <dir>` is the next step |
-| `pack <dir>` | Package a built plugin as `.pyro-plugin` and print its sha256 |
+| `pack <dir>` | Package a built plugin as `.pyro-plugin` and print its sha256. Packing the same files again gives the same bytes, so the checksum is reproducible |
 | `keygen [--out <base>]` | Make a signing key pair: `<base>.key` (encrypted private key) and `<base>.pub` (default base `pyro-signing`); refuses to overwrite; prints the public key and the `PYRO_PLUGIN_SOURCES` line for your users (below) |
 | `sign <archive> --key <file> --author <id>` | Sign an archive, writing `<archive>.minisig` (below) |
 | `index <dir> [--base-url <url>] [--out <file>]` | Build `index.json` from the archives in a directory (below) |
@@ -201,18 +201,18 @@ export PYRO_PLUGIN_SOURCES="Acme https://plugins.acme.internal/index.json RWQ...
 pyro plugin search redis
 pyro plugin install redis-js                 # newest version, from the first source that has it
 pyro plugin install redis-js@0.1.0 --source Acme
-pyro plugin install redis-js-0.1.0.pyro-plugin   # checks redis-js-0.1.0.pyro-plugin.minisig
+pyro plugin install redis-js-0.1.0.pyro-plugin   # checks redis-js-0.1.0.pyro-plugin.minisig if Acme has its key
 ```
 
 | Flag | Does |
 |---|---|
 | `--source <name>` | Install by name from this source only. Without it the first source that has the plugin wins, and if an earlier source can't be read the install stops rather than guess |
 | `--index <url>` | Use only this index, as the unsigned source `Custom` (install and search) |
-| `--sig <file>` | An archive's signature file (default `<archive>.minisig` when it exists). It must verify with the keys of one of your sources, or the install is refused; it is never installed as unsigned |
+| `--sig <file>` | An archive's signature file. It must verify with the keys of one of your sources, or the install is refused; it is never installed as unsigned. Without `--sig`, an `<archive>.minisig` beside the archive is checked the same way when one of your sources has its key; when none does, Pyro warns `warning: <archive>.minisig not checked: no configured source has its key` and goes on as if there were no signature file (a signature that a source's key fails to verify is still refused) |
 | `--force` | Replace an installed signed plugin with one from a different signer, or an unsigned one |
 | `--yes`, `-y` | Approve the plugin's permissions without asking |
 
-An archive with no signature file is looked up in your keyed sources by checksum, so a file
+An archive with no signature file (or with an unchecked one) is looked up in your keyed sources by checksum, so a file
 downloaded from a catalogue still shows who signed it. A folder is installed as `Unsigned`.
 After installing, Pyro prints `Signer: <label> (author <author>)` (the author comes from the
 signature) or `Signer: Unsigned`; installing from a source without keys also warns

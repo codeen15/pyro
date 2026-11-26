@@ -126,10 +126,11 @@ func pluginCmd() *cobra.Command {
 	install := &cobra.Command{
 		Use:   "install <dir | archive | name[@version]>",
 		Short: "Install a plugin from a directory, an archive, or a plugin catalogue",
-		Long: "Installs a plugin folder (as Local), an archive, or a plugin by name from the catalogue\n" +
-			"(PYRO_PLUGIN_SOURCES, PYRO_PLUGIN_INDEX). An archive's signature is read from --sig or\n" +
-			"<archive>.minisig and must verify against a trusted source's keys; without one, the archive\n" +
-			"is looked up in the catalogue by checksum. Replacing a plugin signed by someone else (or\n" +
+		Long: "Installs a plugin folder (Unsigned), an archive, or a plugin by name from the catalogue\n" +
+			"(PYRO_PLUGIN_SOURCES, PYRO_PLUGIN_INDEX). A --sig signature must verify against a trusted\n" +
+			"source's keys. An <archive>.minisig beside it must verify when a source has its key; when\n" +
+			"none does, it is skipped with a warning. Otherwise the archive is looked up in the catalogue\n" +
+			"by checksum. Replacing a plugin signed by someone else (or\n" +
 			"signed, with an unsigned one) needs --force.",
 		Example: "  pyro plugin install ./plugins/examples/tcp\n  pyro plugin install tcp-0.1.0.pyro-plugin\n" +
 			"  pyro plugin install redis-js@0.1.0 --source Acme",
@@ -317,64 +318,79 @@ func installFromCatalog(ctx context.Context, m *plugin.Manager, cat plugin.Catal
 	return m.InstallArchiveWith(data, plugin.InstallOptions{Provenance: prov, Expect: note, Replace: force})
 }
 
-// installArchiveFile installs an archive file. Its signature (sigFile, else
-// <path>.minisig when present) must verify against a keyed source's keys;
-// with no signature file the archive is looked up in the catalogue.
+// installArchiveFile installs an archive file. An explicit signature file
+// (sigFile) must verify against a keyed source's keys. A <path>.minisig found
+// beside it must verify when a configured source has its key; when none does,
+// it is not checked (with a warning) and the archive is looked up in the
+// catalogue like an archive with no signature file.
 func installArchiveFile(ctx context.Context, m *plugin.Manager, cat plugin.Catalog, path, sigFile string, force bool, stderr io.Writer) (plugin.Info, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return plugin.Info{}, err
 	}
-	if sigFile == "" {
+	explicit := sigFile != ""
+	if !explicit {
 		if _, err := os.Stat(path + ".minisig"); err == nil {
 			sigFile = path + ".minisig"
 		}
 	}
-	var o plugin.InstallOptions
-	o.Replace = force
+	o := plugin.InstallOptions{Replace: force}
 	if sigFile != "" {
 		sig, err := os.ReadFile(sigFile)
 		if err != nil {
 			return plugin.Info{}, err
 		}
 		prov, note, err := verifyWithSources(cat, data, sig)
-		if err != nil {
+		switch {
+		case err == nil:
+			o.Provenance, o.Expect = prov, &note
+			return m.InstallArchiveWith(data, o)
+		case !explicit && errors.Is(err, plugin.ErrUnknownKey):
+			fmt.Fprintf(stderr, "warning: %s not checked: no configured source has its key\n", sigFile)
+		default:
 			return plugin.Info{}, fmt.Errorf("%s: %w", sigFile, err)
 		}
-		o.Provenance, o.Expect = prov, &note
-	} else {
-		prov, note, errs, err := cat.Identify(ctx, data)
-		for _, e := range errs {
-			fmt.Fprintf(stderr, "warning: %s: %s\n", e.Source, e.Error)
-		}
-		if err != nil {
-			return plugin.Info{}, err
-		}
-		o.Provenance, o.Expect = prov, note
 	}
+	prov, note, errs, err := cat.Identify(ctx, data)
+	for _, e := range errs {
+		fmt.Fprintf(stderr, "warning: %s: %s\n", e.Source, e.Error)
+	}
+	if err != nil {
+		return plugin.Info{}, err
+	}
+	o.Provenance, o.Expect = prov, note
 	return m.InstallArchiveWith(data, o)
 }
 
 // verifyWithSources finds the keyed source whose keys verify sig over the
-// archive. Any failure is a refusal: a signed archive is never installed as
+// archive. A signature made by a key no source has wraps
+// plugin.ErrUnknownKey; a signature that a source's key fails to verify, or
+// that does not parse, is a refusal: a bad signature is never installed as
 // unsigned.
 func verifyWithSources(cat plugin.Catalog, archive, sig []byte) (plugin.Provenance, plugin.Note, error) {
-	var lastErr error
+	var unknown error
 	for _, s := range cat.Sources {
 		if !s.Keyed() {
 			continue
 		}
 		n, k, err := plugin.VerifyArchive(s.Keys, archive, sig)
-		if err != nil {
-			lastErr = err
+		if errors.Is(err, plugin.ErrUnknownKey) {
+			unknown = err
 			continue
+		}
+		if err != nil {
+			return plugin.Provenance{}, plugin.Note{}, fmt.Errorf("the signature does not verify with %s's key: %w", s.Name, err)
 		}
 		return plugin.Provenance{Source: s.Name, Signer: s.Signer(), Author: n.Author, KeyID: k.ID(), Verified: true}, n, nil
 	}
-	if lastErr == nil {
-		return plugin.Provenance{}, plugin.Note{}, errors.New("no trusted plugin source has keys to check this signature with (set PYRO_PLUGIN_SOURCES)")
+	if unknown != nil {
+		return plugin.Provenance{}, plugin.Note{}, fmt.Errorf("the signature does not verify with any trusted plugin source's keys: %w", unknown)
 	}
-	return plugin.Provenance{}, plugin.Note{}, fmt.Errorf("the signature does not verify with any trusted plugin source's keys: %w", lastErr)
+	// No source has keys; a malformed signature is still an error of its own.
+	if _, _, err := plugin.VerifyArchive(nil, archive, sig); !errors.Is(err, plugin.ErrUnknownKey) {
+		return plugin.Provenance{}, plugin.Note{}, err
+	}
+	return plugin.Provenance{}, plugin.Note{}, fmt.Errorf("no trusted plugin source has keys to check this signature with (set PYRO_PLUGIN_SOURCES): %w", plugin.ErrUnknownKey)
 }
 
 func approveFlow(out io.Writer, m *plugin.Manager, info plugin.Info, yes bool) error {
@@ -446,6 +462,10 @@ func firstNonEmpty(s ...string) string {
 	return ""
 }
 
+// packTime is the modified time of every file in a packed archive, so packing
+// the same folder twice gives the same bytes (and the same checksum).
+var packTime = time.Date(1980, 1, 1, 0, 0, 0, 0, time.UTC)
+
 func packCmd() *cobra.Command {
 	var out string
 	cmd := &cobra.Command{
@@ -474,12 +494,16 @@ func packCmd() *cobra.Command {
 			}
 			var buf bytes.Buffer
 			zw := zip.NewWriter(&buf)
-			for name, b := range map[string][]byte{plugin.ManifestFile: data, man.Module: module} {
-				w, err := zw.Create(name)
+			// A fixed order and time keep the archive byte-for-byte reproducible.
+			for _, f := range []struct {
+				name string
+				data []byte
+			}{{plugin.ManifestFile, data}, {man.Module, module}} {
+				w, err := zw.CreateHeader(&zip.FileHeader{Name: f.name, Method: zip.Deflate, Modified: packTime})
 				if err != nil {
 					return err
 				}
-				if _, err := w.Write(b); err != nil {
+				if _, err := w.Write(f.data); err != nil {
 					return err
 				}
 			}
