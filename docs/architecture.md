@@ -43,7 +43,7 @@
 | History | `internal/history` | ✅ Phase 1 | Sent requests in SQLite (`~/.pyro/pyro.db`), per workspace. |
 | Send pipeline | `pkg/engine` (`engine.Send`, `engine.Connect`) | ✅ Phase 2 | Pre scripts → resolve → auth → execute → post scripts → assertions → extractors; `Connect` opens sessions with the same resolution and auth. |
 | CLI | `cmd/pyro` | ✅ `serve`, `init`, `import`, `run`, `load`, `plugin`, `version` | `agent` comes in Phase 5. |
-| Web UI | `web/` | ✅ Phase 1 | React SPA embedded with `go:embed`. Visual system in `DESIGN.md`. |
+| Web UI | `web/` | ✅ Phase 1 | React SPA embedded with `go:embed`. Visual system in `DESIGN.md`. The open page is one value in the UI store; `web/src/routes.ts` maps it to and from the address (`/requests/…`, `/reports/<id>`, `/p/<project>/…` on a team server), and the server serves the SPA for any path it doesn't own. |
 | Protocol drivers | `pkg/engine/protocol/{httpdriver,wsdriver,sioclient}` | ✅ Phase 1–2 | Execute requests; WebSocket and Socket.IO sessions (`protocol.Session`). |
 | Variables, auth | `pkg/engine/vars`, `pkg/engine/auth` | ✅ Phase 1 | `{{var}}` resolution across scopes; auth inheritance and signing. |
 | Script runtime | `pkg/engine/script` | ✅ Phase 2 | goja with a `pm.*` shim over vendored chai 4.5.0; `pyro.*` API comes with the load engine. |

@@ -95,9 +95,12 @@ test("admin adds a connecting agent, sees it connect, and removing it disconnect
     await expect.poll(() => log, { timeout: 10_000 }).toContain("connected to");
 
     // Run a load test on it from a project: the picker lists it ticked and available.
+    // The server's address reopens the last page (Admin, a team page at /admin);
+    // the project it opened is remembered.
     await page.goto(TEAM);
-    await expect(page).toHaveURL(/\/p\/[0-9a-f]+$/);
-    const pid = new URL(page.url()).pathname.split("/")[2];
+    await expect(page).toHaveURL(`${TEAM}/admin`);
+    const pid = await page.evaluate(() => localStorage.getItem("pyro.project"));
+    expect(pid).toMatch(/^[0-9a-f]+$/);
     const api = `${TEAM}/api/v1/projects/${pid}`;
     const col = await page.request.post(`${api}/collections`, { headers, data: { slug: "agentdemo", name: "Agent demo" } });
     expect([201, 409]).toContain(col.status());

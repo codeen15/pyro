@@ -175,7 +175,7 @@ test("team server: invite a viewer, promote them, copy a collection and resolve 
   await expect(bob.locator(".tree")).toContainText("Orders");
   await expect(bob.getByRole("button", { name: "New collection" })).toHaveCount(0);
   await expect(bob.getByRole("button", { name: "Import", exact: true })).toHaveCount(0);
-  await bob.getByRole("button", { name: "GET List orders", exact: true }).click();
+  await bob.getByRole("link", { name: "GET List orders", exact: true }).click();
   await expect(bob.getByRole("button", { name: "Read only" })).toBeVisible();
 
   // A viewer's load test page doesn't ask for the agents (an editor-only list).
@@ -207,8 +207,8 @@ test("team server: invite a viewer, promote them, copy a collection and resolve 
   await page.getByRole("button", { name: /^Project: Checkout/ }).click();
   await page.getByRole("menuitem", { name: "Workspaces and projects" }).press("Escape");
   await page.goto(`${TEAM}/p/${pid}`);
-  await page.getByRole("button", { name: "GET List orders", exact: true }).click();
-  await bob.getByRole("button", { name: "GET List orders", exact: true }).click();
+  await page.getByRole("link", { name: "GET List orders", exact: true }).click();
+  await bob.getByRole("link", { name: "GET List orders", exact: true }).click();
   await expect(bob.getByLabel("URL")).toHaveValue("http://127.0.0.1:7891/orders");
   await bob.getByLabel("URL").fill("http://127.0.0.1:7891/orders?by=bob");
   await page.getByLabel("URL").fill("http://127.0.0.1:7891/orders?by=alice");
@@ -236,7 +236,7 @@ test("team server: invite a viewer, promote them, copy a collection and resolve 
   await page.getByRole("button", { name: /^Project: Checkout/ }).click();
   await page.getByRole("menuitem", { name: "My project" }).click();
   await expect(page.locator(".tree")).toContainText("Orders");
-  await page.getByRole("button", { name: "GET List orders", exact: true }).click();
+  await page.getByRole("link", { name: "GET List orders", exact: true }).click();
   await expect(page.getByLabel("URL")).toHaveValue("http://127.0.0.1:7891/orders?by=bob");
 
   await bobCtx.close();

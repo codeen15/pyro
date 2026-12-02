@@ -26,6 +26,7 @@ import {
 } from "../icons";
 import YAML, { isMap, isSeq, type Document, type YAMLMap } from "yaml";
 import { api, ApiError, type TreeNode } from "../api";
+import { NotFound } from "./NotFound";
 import { formatMs, heatOf } from "../heat";
 import {
   generatePlan,
@@ -169,6 +170,7 @@ export function LoadTestPage({ name }: { name: string }) {
   });
 
   if (q.isPending) return <div className="pad muted">Loading…</div>;
+  if (q.error instanceof ApiError && q.error.status === 404) return <NotFound title="This load test doesn't exist" back={{ label: "Home", to: null }} />;
   if (q.error)
     return (
       <div className="page">
@@ -1334,7 +1336,7 @@ export function NewLoadTest() {
         generatePlan({ title, requests: picked, profile, target }),
       );
       await qc.invalidateQueries({ queryKey: ["loadtests"] });
-      select(`load:${name}`);
+      select(`load:${name}`, { replace: true });
     } catch (e) {
       setError((e as Error).message);
     }

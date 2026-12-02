@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Every page has its own address, so links can be shared and bookmarked: requests
+  (`/requests/<path>`), reports, load tests and runs, comparisons, docs pages, settings,
+  variables, plugins and the team pages; `/p/<project>/…` on a team server. Back and Forward move
+  between pages. Sidebar rows for requests, load tests and plugins are real links (copy the
+  address, open in a new tab). A link to something that no longer exists says so, and a team link to a project
+  you aren't a member of says you don't have access instead of opening another project.
 - Plugin trust and updates: Pyro checks installed plugins against the source each came from
   (at start and every 6 hours in `pyro serve`, the team server and agents; **Check for updates**
   in the app; `pyro plugin outdated`) and offers newer versions (**Update** on a plugin's page,

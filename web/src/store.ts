@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import type { ImportReport, PyroRequest, SendResult } from "./api";
+import { openProject, type ImportReport, type PyroRequest, type SendResult } from "./api";
+import { toPath } from "./routes";
 
 // Per-viewer conveniences only; the workspace files are the source of truth.
 function load(key: string): string | null {
@@ -31,7 +32,11 @@ interface AppState {
   /** The last import or export report, shown until closed. */
   report: { mode: "import" | "export"; data: ImportReport } | null;
 
-  select: (path: string | null) => void;
+  /** True when the address names no page (shows "not found"). */
+  unknownAddress: boolean;
+
+  /** Opens a page and puts its address in the address bar (see routes.ts). */
+  select: (path: string | null, opts?: SelectOptions) => void;
   setEnvironment: (name: string | null) => void;
   setDraft: (path: string, r: PyroRequest) => void;
   clearDraft: (path: string) => void;
@@ -40,6 +45,21 @@ interface AppState {
   setSidebarTab: (t: AppState["sidebarTab"]) => void;
   setReport: (r: AppState["report"]) => void;
   setTheme: (t: Theme) => void;
+}
+
+export type SelectOptions = {
+  /** The page came from the address bar (load, Back/Forward): leave history alone. */
+  fromAddress?: boolean;
+  /** Replace the current history entry instead of adding one. */
+  replace?: boolean;
+};
+
+/** Writes a page's address into the address bar, adding a history entry. */
+function writeAddress(selected: string | null, replace = false) {
+  const path = toPath(selected, openProject());
+  if (path === null || path === window.location.pathname) return;
+  if (replace) window.history.replaceState(null, "", path);
+  else window.history.pushState(null, "", path);
 }
 
 export type Theme = "system" | "dark" | "light";
@@ -76,9 +96,11 @@ export const useApp = create<AppState>((set) => ({
     set({ theme });
   },
 
-  select: (path) => {
+  unknownAddress: false,
+  select: (path, opts = {}) => {
     save(key("selected"), path);
-    set({ selected: path });
+    set({ selected: path, unknownAddress: false });
+    if (!opts.fromAddress) writeAddress(path, opts.replace);
   },
   setEnvironment: (name) => {
     save(key("environment"), name);

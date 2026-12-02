@@ -54,7 +54,7 @@ test("installs a plugin from the catalogue and shows who signed it", async ({ pa
     // The refused upload's 409 is expected.
     errors.splice(0, errors.length, ...errors.filter((e) => !e.includes("409 (Conflict)")));
 
-    await page.locator(".tree").getByRole("button", { name: /Redis \(JavaScript\)/ }).click();
+    await page.locator(".tree").getByRole("link", { name: /Redis \(JavaScript\)/ }).click();
     await expect(page.locator(".plugin-head").getByText("Signed by Acme")).toBeVisible();
   } finally {
     rmSync(unsigned.dir, { recursive: true, force: true });

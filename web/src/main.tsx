@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Result, Spin } from "antd";
+import { Button, Result, Spin } from "antd";
 import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/600.css";
 import "./styles.css";
@@ -10,6 +10,7 @@ import { ThemeRoot } from "./theme";
 import { handleSignedOut, setProject, team, type AuthConfig, type Me } from "./api";
 import { setStorageScope } from "./store";
 import { lastProject, projectFromURL, useTeam } from "./team";
+import { fromPath, toPath } from "./routes";
 import { AuthPage } from "./components/AuthPage";
 import { InvitePage } from "./components/InvitePage";
 import { ResetPage } from "./components/ResetPage";
@@ -31,6 +32,7 @@ type Boot =
   | { state: "signin"; config: AuthConfig }
   | { state: "ready" }
   | { state: "noProjects"; me: Me }
+  | { state: "noAccess" }
   | { state: "error"; message: string };
 
 // A team server needs a signed-in user and an open project before the app
@@ -48,13 +50,25 @@ function TeamRoot({ config }: { config: AuthConfig }) {
       }
       try {
         const me = await team.me();
+        const linked = projectFromURL();
+        if (linked && !me.workspaces.some((w) => w.projects.some((p) => p.id === linked))) {
+          setBoot({ state: "noAccess" });
+          return;
+        }
         const id = chooseProject(me);
         if (!id) {
           setBoot({ state: "noProjects", me });
           return;
         }
-        // Keep /p/<id>/reports/<report> so the app can open that report.
-        if (projectFromURL() !== id) window.history.replaceState(null, "", `/p/${encodeURIComponent(id)}`);
+        // Keep a link to a page in this project or to a team page (/admin);
+        // put a project page without its project (/reports) into this one.
+        // App opens the page.
+        const addr = fromPath(window.location.pathname);
+        if (addr.known && addr.project !== id) {
+          const page = addr.selected !== null ? toPath(addr.selected, id) : null;
+          const teamPage = page !== null && !page.startsWith("/p/");
+          if (!teamPage) window.history.replaceState(null, "", page ?? `/p/${encodeURIComponent(id)}`);
+        }
         try {
           localStorage.setItem("pyro.project", id);
         } catch {
@@ -79,6 +93,19 @@ function TeamRoot({ config }: { config: AuthConfig }) {
       return <AuthPage config={boot.config} onSignedIn={() => window.location.reload()} />;
     case "noProjects":
       return <NoProjectsPage me={boot.me} />;
+    case "noAccess":
+      return (
+        <Result
+          status="403"
+          title="You don't have access to this project"
+          subTitle="The link points to a project you aren't a member of. Ask its owner to invite you."
+          extra={
+            <Button type="primary" onClick={() => window.location.assign("/")}>
+              Open my projects
+            </Button>
+          }
+        />
+      );
     case "error":
       return <Result status="warning" title="Can't open Pyro" subTitle={boot.message} />;
     default:

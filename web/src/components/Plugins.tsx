@@ -16,6 +16,8 @@ import {
   type PluginCheck,
   type PluginUpdateStatus,
 } from "../api";
+import { NotFound } from "./NotFound";
+import { PageLink } from "./PageLink";
 import { useApp } from "../store";
 import { SignerBadge } from "./SignerBadge";
 
@@ -238,13 +240,13 @@ export function PluginsRail() {
           const st = pluginStatus(p);
           return (
             <li key={p.name}>
-              <button className={`row plugin-row ${selected === `plugin:${p.name}` ? "is-active" : ""}`} onClick={() => select(`plugin:${p.name}`)}>
+              <PageLink to={`plugin:${p.name}`} className={`row plugin-row ${selected === `plugin:${p.name}` ? "is-active" : ""}`}>
                 <Puzzle size={14} className="row-icon" />
                 <span className="row-label">{p.title || p.name}</span>
                 {st.tone !== "ok" && <TriangleAlert size={13} className={`plugin-row-status tone-${st.tone}`} aria-label={st.label} />}
                 {st.tone === "ok" && updateFor(p, q.data?.check) && <ArrowUp size={13} className="plugin-row-status plugin-row-update" aria-label="Update available" />}
                 <span className="plugin-row-version mono">{p.version}</span>
-              </button>
+              </PageLink>
             </li>
           );
         })}
@@ -285,17 +287,12 @@ export function PluginPage({ name }: { name: string }) {
     mutationFn: () => api.removePlugin(name),
     onSuccess: () => {
       refresh();
-      select(null);
+      select(null, { replace: true });
     },
   });
 
   if (q.isPending) return <p className="pad muted">Loading…</p>;
-  if (!p)
-    return (
-      <div className="page">
-        <Empty className="plugin-missing" description="This plugin isn't installed." />
-      </div>
-    );
+  if (!p) return <NotFound title={`No plugin called ${name} is installed`} back={{ label: "Install a plugin", to: "plugins:install" }} />;
   const st = pluginStatus(p);
   const net = p.capabilities?.network ?? [];
   const err = approve.error || toggle.error || save.error || remove.error;
