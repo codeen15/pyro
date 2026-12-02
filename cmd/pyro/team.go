@@ -258,6 +258,7 @@ func serveTeam(f *teamFlags, host string, port int, agents []string, agentToken 
 		defer plugins.Close()
 		defer watchPlugins(ctx, plugins)()
 	}
+	pluginUpdates := startPluginChecks(ctx, plugins, pluginSources)
 	ts := team.New(team.Config{
 		DataDir: dir, Store: st, PublicURL: c.PublicURL, Signup: c.Signup, SignupDomains: c.SignupDomains,
 		MaxLoads: c.MaxLoads, UI: web.Dist(), Mailer: team.NewMailer(c.SMTP), JWTSecret: secret,
@@ -267,7 +268,7 @@ func serveTeam(f *teamFlags, host string, port int, agents []string, agentToken 
 			eng := engine.New(httpdriver.New(httpdriver.Options{FileRoot: ws.Root}))
 			eng.Plugins = plugins
 			return server.Config{
-				Engine: eng, History: hist, PluginSources: pluginSources,
+				Engine: eng, History: hist, PluginSources: pluginSources, PluginUpdates: pluginUpdates,
 				Outputs: outs,
 			}
 		},

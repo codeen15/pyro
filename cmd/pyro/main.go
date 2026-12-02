@@ -195,8 +195,8 @@ func serveCmd() *cobra.Command {
 			}
 			api := server.New(server.Config{
 				Workspace: ws, Engine: eng, History: hist, Token: token, UI: web.Dist(),
-				PluginSources: pluginSources,
-				Agents:        agents, AgentToken: agentToken, AgentInsecure: agentInsecure, Outputs: outs,
+				PluginSources: pluginSources, PluginUpdates: startPluginChecks(ctx, eng.Plugins, pluginSources),
+				Agents: agents, AgentToken: agentToken, AgentInsecure: agentInsecure, Outputs: outs,
 				AnyHost: !isLoopback(host),
 			})
 			defer api.Close()

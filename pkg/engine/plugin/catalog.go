@@ -53,6 +53,12 @@ type SourceError struct {
 type Catalog struct {
 	Sources []Source
 	Timeout time.Duration // per source index fetch; zero means 10 s
+	// Trust remembers each keyed source's newest signed index, so an older
+	// one is refused. Nil: nothing is remembered (signatures and expiry are
+	// still checked).
+	Trust *TrustStore
+	// Now is the clock for index expiry (nil = time.Now).
+	Now func() time.Time
 }
 
 const defaultSourceTimeout = 10 * time.Second
@@ -61,6 +67,8 @@ const defaultSourceTimeout = 10 * time.Second
 type sourceListings struct {
 	src      Source
 	listings []Listing
+	revoked  []Revocation
+	status   SourceStatus
 	err      error
 }
 
@@ -80,23 +88,29 @@ func (c Catalog) fetch(ctx context.Context, srcs []Source) []sourceListings {
 			ctx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
 			out[i] = sourceListings{src: s}
-			idx, err := FetchIndex(ctx, s.IndexURL)
+			idx, st, err := c.readSource(ctx, s)
+			out[i].status = st
 			if err != nil {
 				out[i].err = err
 				return
 			}
-			out[i].listings = listEntries(s, idx.Plugins)
+			out[i].revoked = idx.Revoked
+			out[i].listings = listEntries(s, idx.Plugins, idx.Revoked)
 		}()
 	}
 	wg.Wait()
 	return out
 }
 
-// listEntries labels a source's entries. A keyed source keeps only entries
-// whose signature's note is valid under its keys and names the entry.
-func listEntries(s Source, entries []IndexEntry) []Listing {
+// listEntries labels a source's entries, leaving out revoked versions. A
+// keyed source keeps only entries whose signature's note is valid under its
+// keys and names the entry.
+func listEntries(s Source, entries []IndexEntry, revoked []Revocation) []Listing {
 	var out []Listing
 	for _, e := range entries {
+		if _, ok := revokedBy(revoked, e.Name, e.Version); ok {
+			continue
+		}
 		if !s.Keyed() {
 			out = append(out, Listing{IndexEntry: e, Source: s.Name})
 			continue
@@ -224,6 +238,13 @@ func (c Catalog) Find(ctx context.Context, name, version, source string) (Listin
 			}
 		}
 		if len(hits) == 0 {
+			if rv, ok := revokedBy(r.revoked, name, version); ok && version != "" {
+				why := ""
+				if rv.Reason != "" {
+					why = ": " + rv.Reason
+				}
+				return Listing{}, fmt.Errorf("%s was revoked by %s%s: %w", want, r.src.Name, why, ErrRevoked)
+			}
 			continue
 		}
 		if len(failed) > 0 {

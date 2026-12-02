@@ -190,11 +190,39 @@ func parseSig(keys []PublicKey, sig []byte) (minisign.Signature, PublicKey, erro
 }
 
 func verifyComment(s minisign.Signature, k PublicKey) (Note, error) {
-	msg := append(append([]byte{}, s.Signature[:]...), s.TrustedComment...)
-	if !ed25519.Verify(k.raw, msg, s.CommentSignature[:]) {
-		return Note{}, ErrBadSignature
+	if err := checkComment(s, k); err != nil {
+		return Note{}, err
 	}
 	return ParseNote(s.TrustedComment)
+}
+
+// checkComment verifies the signature over the trusted comment.
+func checkComment(s minisign.Signature, k PublicKey) error {
+	msg := append(append([]byte{}, s.Signature[:]...), s.TrustedComment...)
+	if !ed25519.Verify(k.raw, msg, s.CommentSignature[:]) {
+		return ErrBadSignature
+	}
+	return nil
+}
+
+// verifyBytes checks sig over data (as `minisign -V` does) and the trusted
+// comment's own signature, returning the comment and the key.
+func verifyBytes(keys []PublicKey, data, sig []byte) (string, PublicKey, error) {
+	s, k, err := parseSig(keys, sig)
+	if err != nil {
+		return "", PublicKey{}, err
+	}
+	r := minisign.NewReader(bytes.NewReader(data))
+	if _, err := io.Copy(io.Discard, r); err != nil {
+		return "", PublicKey{}, err
+	}
+	if !r.Verify(k.key, sig) {
+		return "", PublicKey{}, ErrBadSignature
+	}
+	if err := checkComment(s, k); err != nil {
+		return "", PublicKey{}, err
+	}
+	return s.TrustedComment, k, nil
 }
 
 // VerifyNote checks only the trusted comment's signature, which is enough to
@@ -215,18 +243,11 @@ func VerifyNote(keys []PublicKey, sig []byte) (Note, PublicKey, error) {
 // VerifyArchive fully verifies the archive against sig (as `minisign -V`
 // does), then returns the note and the key.
 func VerifyArchive(keys []PublicKey, archive, sig []byte) (Note, PublicKey, error) {
-	s, k, err := parseSig(keys, sig)
+	c, k, err := verifyBytes(keys, archive, sig)
 	if err != nil {
 		return Note{}, PublicKey{}, err
 	}
-	r := minisign.NewReader(bytes.NewReader(archive))
-	if _, err := io.Copy(io.Discard, r); err != nil {
-		return Note{}, PublicKey{}, err
-	}
-	if !r.Verify(k.key, sig) {
-		return Note{}, PublicKey{}, ErrBadSignature
-	}
-	n, err := verifyComment(s, k)
+	n, err := ParseNote(c)
 	if err != nil {
 		return Note{}, PublicKey{}, err
 	}

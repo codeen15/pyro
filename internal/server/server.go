@@ -39,6 +39,9 @@ type Config struct {
 	// PluginSources are the plugin catalogue sources, in priority order
 	// (plugin.SourcesFromEnv); none means no catalogue.
 	PluginSources []plugin.Source
+	// PluginUpdates checks installed plugins against their sources in the
+	// background (nil: no checks; GET /plugins/updates checks on demand).
+	PluginUpdates *plugin.UpdateChecker
 	// Agents are load agents (host:port) for distributed load tests, with
 	// the token they require.
 	Agents        []string
@@ -252,6 +255,7 @@ func (s *Server) routes(r chi.Router) {
 		r.Get("/plugins", s.listPlugins)
 		r.Post("/plugins", s.installPlugin)
 		r.Get("/plugins/index", s.searchPluginIndex)
+		r.Get("/plugins/updates", s.checkPluginUpdates)
 		r.Post("/plugins/index/install", s.installFromIndex)
 		r.Post("/plugins/{name}/approve", s.approvePlugin)
 		r.Post("/plugins/{name}/enabled", s.enablePlugin)

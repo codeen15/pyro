@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
+	"gopkg.in/yaml.v3"
 
 	"github.com/codeen15/pyro/pkg/engine/plugin"
 )
@@ -176,16 +178,22 @@ func signCmd() *cobra.Command {
 }
 
 func indexCmd() *cobra.Command {
-	var baseURL, out string
+	var baseURL, out, keyFile, revokedFile string
+	var validDays int
 	cmd := &cobra.Command{
 		Use:   "index <dir>",
 		Short: "Build a catalogue index.json from the archives in a directory",
 		Long: "Lists every *.pyro-plugin in <dir>. An archive with a sibling .minisig is listed with its\n" +
 			"signature and author; one without is listed unsigned (with a warning). Entry urls are the\n" +
 			"file names, or <base-url>/<file name>. Publish the index and the archives together.\n" +
-			"The output is the same on every run for the same files.",
-		Example: "  pyro plugin index ./catalogue --base-url https://plugins.example.com",
-		Args:    cobra.ExactArgs(1),
+			"The output is the same on every run for the same files.\n\n" +
+			"With --key the index itself is signed too (index.json.minisig, valid for --valid-days):\n" +
+			"Pyro then refuses an older or expired copy of it. Re-sign it before it expires. A\n" +
+			"--revoked YAML file lists withdrawn versions (name, version, reason; no version = all);\n" +
+			"they are left out of the index and, in a signed index, stop running where installed.",
+		Example: "  pyro plugin index ./catalogue --base-url https://plugins.example.com\n" +
+			"  pyro plugin index ./catalogue --key pyro-plugins.key --revoked revoked.yaml",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir := args[0]
 			if out == "" {
@@ -195,11 +203,19 @@ func indexCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			revoked, err := readRevocations(revokedFile)
+			if err != nil {
+				return err
+			}
 			entries := []plugin.IndexEntry{}
 			for _, path := range files {
 				e, err := indexEntry(cmd, path, baseURL)
 				if err != nil {
 					return err
+				}
+				if revokedEntry(revoked, e) {
+					fmt.Fprintf(cmd.ErrOrStderr(), "%s %s is revoked; not listed\n", e.Name, e.Version)
+					continue
 				}
 				entries = append(entries, e)
 			}
@@ -209,20 +225,89 @@ func indexCmd() *cobra.Command {
 				}
 				return entries[i].Version < entries[j].Version
 			})
-			data, err := json.MarshalIndent(plugin.Index{Plugins: entries}, "", "  ")
+			data, err := json.MarshalIndent(plugin.Index{Plugins: entries, Revoked: revoked}, "", "  ")
 			if err != nil {
 				return err
 			}
-			if err := os.WriteFile(out, append(data, '\n'), 0o644); err != nil {
+			data = append(data, '\n')
+			if err := os.WriteFile(out, data, 0o644); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Wrote %s: %d plugin(s)\n", out, len(entries))
+			if keyFile == "" {
+				return nil
+			}
+			if validDays < 1 {
+				return errors.New("--valid-days must be at least 1")
+			}
+			keyData, err := os.ReadFile(keyFile)
+			if err != nil {
+				return err
+			}
+			pw, err := signingPassword(false)
+			if err != nil {
+				return err
+			}
+			priv, err := plugin.LoadPrivateKey(keyData, pw)
+			if err != nil {
+				return fmt.Errorf("opening %s (wrong password?): %w", keyFile, err)
+			}
+			now := time.Now().UTC()
+			note := plugin.IndexNote{Signed: now.Unix(), Expires: now.AddDate(0, 0, validDays).Unix()}
+			sig, err := plugin.SignIndex(priv, data, note)
+			if err != nil {
+				return err
+			}
+			if err := os.WriteFile(out+".minisig", sig, 0o644); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Signed %s.minisig, valid until %s\n", out, time.Unix(note.Expires, 0).UTC().Format(time.RFC3339))
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&baseURL, "base-url", "", "prefix for entry urls (default: file names, relative to the index)")
 	cmd.Flags().StringVar(&out, "out", "", "output file (default <dir>/index.json)")
+	cmd.Flags().StringVar(&keyFile, "key", "", "also sign the index with this private key (writes <out>.minisig)")
+	cmd.Flags().IntVar(&validDays, "valid-days", 30, "how long a signed index stays valid")
+	cmd.Flags().StringVar(&revokedFile, "revoked", "", "YAML list of revoked versions (name, version, reason)")
 	return cmd
+}
+
+// readRevocations reads a --revoked file: a YAML list of {name, version,
+// reason}. An empty path is no revocations.
+func readRevocations(path string) ([]plugin.Revocation, error) {
+	if path == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var rs []plugin.Revocation
+	if err := yaml.Unmarshal(data, &rs); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	for i, r := range rs {
+		if r.Name == "" {
+			return nil, fmt.Errorf("%s: entry %d has no name", path, i+1)
+		}
+	}
+	sort.SliceStable(rs, func(i, j int) bool {
+		if rs[i].Name != rs[j].Name {
+			return rs[i].Name < rs[j].Name
+		}
+		return rs[i].Version < rs[j].Version
+	})
+	return rs, nil
+}
+
+func revokedEntry(rs []plugin.Revocation, e plugin.IndexEntry) bool {
+	for _, r := range rs {
+		if r.Matches(e.Name, e.Version) {
+			return true
+		}
+	}
+	return false
 }
 
 // indexEntry describes one archive, reading its sibling signature if any.

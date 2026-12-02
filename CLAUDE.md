@@ -2,7 +2,7 @@
 
 Pyro is an API client (REST, WebSocket, Socket.IO, Postman import) and load-testing
 tool (stress, spike, soak, concurrency) with WASM plugins. A single Go binary runs the
-engine and serves a React web UI on localhost. **Current phase: 18 (plugin sharing) done; next: pick from the roadmap's deferred items**
+engine and serves a React web UI on localhost. **Current phase: 19 (plugin trust and updates) done; next: pick from the roadmap's deferred items**
 (see `docs/roadmap.md`). Product context: `PRODUCT.md`; visual system: `DESIGN.md`.
 
 ## Layout
@@ -12,7 +12,7 @@ engine and serves a React web UI on localhost. **Current phase: 18 (plugin shari
   extractors incl. boundary/XPath), `process/` (timers, set-variables and counter processors), `script/` (goja + pm.* shim, vendored chai), `runner/`, `report/` (run reports with masking and comparison; JUnit, JSON, CSV,
   Excel via excelize, printable run HTML, load HTML),
   `load/` (plans, executors, VUs, thresholds, script steps (`scripting.go`, goja with `pyro.*`), segments and workers for distributed runs), `metrics/` (HDR histograms,
-  deltas), `agent/` (distributed load agents; the hub takes per-agent tokens through `Authenticate`, claims by id with `ClaimIDs`/`Release`, drops one with `Disconnect`), `output/` (InfluxDB, Prometheus, NDJSON/CSV live outputs), `plugin/` (wazero host; `sign.go` minisign, `source.go` sources, `catalog.go` multi-source catalogue), `importer/{postman,openapi,har,curl,jmeter,auto}/`, `exporter/postman/`, `docs/` (HTML API reference), `mock/` (mock server from examples),
+  deltas), `agent/` (distributed load agents; the hub takes per-agent tokens through `Authenticate`, claims by id with `ClaimIDs`/`Release`, drops one with `Disconnect`), `output/` (InfluxDB, Prometheus, NDJSON/CSV live outputs), `plugin/` (wazero host; `sign.go` minisign, `source.go` sources, `catalog.go` multi-source catalogue, `indexsig.go`/`trust.go` signed index, rollback record and revocations, `check.go` update checks), `importer/{postman,openapi,har,curl,jmeter,auto}/`, `exporter/postman/`, `docs/` (HTML API reference), `mock/` (mock server from examples),
   `protocol/{httpdriver,wsdriver,sioclient}/`.
 - `internal/store`: workspace persistence (YAML files, path safety, atomic writes, `Import`)
 - `internal/db`: opens SQLite or PostgreSQL behind the Bun ORM; `db.Migrate` runs each store's schema steps.

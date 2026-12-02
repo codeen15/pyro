@@ -3,6 +3,10 @@ name: Publish catalogue
 on:
   push:
     branches: [main]
+  # The signed index expires after 30 days (pyro plugin index --valid-days); re-sign it weekly
+  # so it stays fresh even when nothing is merged.
+  schedule:
+    - cron: '17 3 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -13,7 +17,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Pinned to a commit; switch to the next release tag once a release has the plugin commands,
+  # Pinned to a commit that predates `index --key` and `--revoked`: switch to the first release
+  # tag with them (Phase 19) before the first publish,
   # and keep this in step with check.yml.
   PYRO_VERSION: 91927998985eab53e78fed56037b3fb490ae970d
 
@@ -44,7 +49,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Signs the built archives and writes the index. It never builds or runs plugin code.
+  # Signs the built archives and writes the signed index. It never builds or runs plugin code,
+  # and publishes only the archives the checkout's manifests name, whatever else the build
+  # artifact holds.
   sign:
     needs: build
     runs-on: ubuntu-24.04
@@ -78,17 +85,23 @@ jobs:
           trap 'rm -f "$keyfile"' EXIT
           printf '%s\n' "$PYRO_SIGNING_KEY" > "$keyfile"
           . scripts/lib.sh
+          mkdir site
           for dir in plugins/*/; do
             name=$(basename "$dir")
             valid_name "$name" || { echo "::error::bad plugin folder name"; exit 1; }
             author=$(plugin_meta_field "$name" author)
             valid_author "$author" || { echo "::error::plugins/$name has an invalid author"; exit 1; }
-            pyro plugin sign "$(plugin_archive dist "$name")" --key "$keyfile" --author "$author"
+            archive=$(plugin_archive dist "$name")
+            [ -f "$archive" ] || { echo "::error::the build did not produce $archive"; exit 1; }
+            cp "$archive" site/
+            pyro plugin sign "$(plugin_archive site "$name")" --key "$keyfile" --author "$author"
           done
-          pyro plugin index dist
+          revoked=()
+          [ -f revoked.yaml ] && revoked=(--revoked revoked.yaml)
+          pyro plugin index site --key "$keyfile" --valid-days 30 "${revoked[@]}"
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: dist
+          path: site
 
   deploy:
     needs: sign

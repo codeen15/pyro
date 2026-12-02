@@ -186,7 +186,9 @@ Manage plugins ([Plugins](plugins.md)).
 | `pack <dir>` | Package a built plugin as `.pyro-plugin` and print its sha256. Packing the same files again gives the same bytes, so the checksum is reproducible |
 | `keygen [--out <base>]` | Make a signing key pair: `<base>.key` (encrypted private key) and `<base>.pub` (default base `pyro-signing`); refuses to overwrite; prints the public key and the `PYRO_PLUGIN_SOURCES` line for your users (below) |
 | `sign <archive> --key <file> --author <id>` | Sign an archive, writing `<archive>.minisig` (below) |
-| `index <dir> [--base-url <url>] [--out <file>]` | Build `index.json` from the archives in a directory (below) |
+| `index <dir> [--base-url <url>] [--out <file>] [--key <file>] [--valid-days <n>] [--revoked <file>]` | Build `index.json` from the archives in a directory; with `--key`, sign it too (below) |
+| `outdated` | List installed plugins whose source has a newer version, or revoked theirs (below) |
+| `update [name...] [--yes]` | Install the newest version of each named plugin (default: all with one) from the source it came from |
 | `test <dir \| name>` | Run one call of a plugin and print the result (below) |
 | `dev <dir>` | Rebuild and reinstall a plugin whenever its files change (below) |
 
@@ -209,7 +211,7 @@ pyro plugin install redis-js-0.1.0.pyro-plugin   # checks redis-js-0.1.0.pyro-pl
 | `--source <name>` | Install by name from this source only. Without it the first source that has the plugin wins, and if an earlier source can't be read the install stops rather than guess |
 | `--index <url>` | Use only this index, as the unsigned source `Custom` (install and search) |
 | `--sig <file>` | An archive's signature file. It must verify with the keys of one of your sources, or the install is refused; it is never installed as unsigned. Without `--sig`, an `<archive>.minisig` beside the archive is checked the same way when one of your sources has its key; when none does, Pyro warns `warning: <archive>.minisig not checked: no configured source has its key` and goes on as if there were no signature file (a signature that a source's key fails to verify is still refused) |
-| `--force` | Replace an installed signed plugin with one from a different signer, or an unsigned one |
+| `--force` | Replace an installed signed plugin with one from a different signer, or an unsigned one, or install an older version than the one installed |
 | `--yes`, `-y` | Approve the plugin's permissions without asking |
 
 An archive with no signature file (or with an unchecked one) is looked up in your keyed sources by checksum, so a file
@@ -219,8 +221,31 @@ signature) or `Signer: Unsigned`; installing from a source without keys also war
 `warning: <name> from <source> is unsigned`. Replacing a plugin that was installed signed, with
 one from another signer or an unsigned one, stops with
 `<name> is installed Signed by Acme; this one is Unsigned. Pass --force to replace it`; a changed
-signer always needs approving again. `pyro plugin dev` and `pyro plugin test` replace an
-installed plugin with your local copy without asking.
+signer always needs approving again. Installing an older version stops with
+`<name> 0.2.0 is installed; 0.1.0 is older. Pass --force to install it anyway`. A version its
+source revoked can't be installed: `<name>@<version> was revoked by <source>: <reason>`.
+`pyro plugin dev` and `pyro plugin test` replace an installed plugin with your local copy without
+asking.
+
+With `PYRO_PLUGIN_REQUIRE_SIGNED=1`, only plugins a source's key verifies install, and installed
+unsigned plugins show `blocked: unsigned` in `pyro plugin list` and don't run; folders, unsigned
+archives, `pyro plugin dev` and `pyro plugin test <dir>` are refused with
+`unsigned plugins are blocked by policy (PYRO_PLUGIN_REQUIRE_SIGNED)`.
+
+### Updates and revocations
+`pyro plugin outdated` checks each plugin installed from the catalogue against its source:
+
+```
+redis-js       0.1.0     -> 0.2.0     Acme
+tcp            0.3.0     -> -         Acme       REVOKED: leaks the auth header
+Update with: pyro plugin update [name...]
+```
+
+`pyro plugin update` installs the newest version from the same source (so the signer stays the
+same) and asks you to approve permissions that changed (`--yes` approves them). Both also record
+revocations: a revoked plugin shows `revoked` in `pyro plugin list` and stops running until you
+update or remove it. A source that can't be read prints a warning and its plugins are skipped.
+`pyro serve`, the team server and `pyro agent` run the same check at start and every 6 hours.
 
 ### Signing and publishing a catalogue
 Sign your plugins so people can check who published them, and list them in an index you host.
@@ -245,6 +270,21 @@ listed with their signature and author; an archive without one is listed unsigne
 warning. Titles, descriptions and kinds come from each manifest and `repository` from its
 `homepage`. Entry `url`s are the file names (relative to the index), or `<base-url>/<file name>`.
 Entries are sorted by name then version and the file is the same on every run, so it diffs cleanly.
+
+`--key <file>` also signs the index itself, writing `index.json.minisig` (publish it next to
+`index.json`). Its signature records when it was signed and when it expires (`--valid-days`,
+default 30). Once Pyro has read a signed index from your source, it refuses an older one, an
+expired one or an unsigned one, so re-sign it before it expires (a scheduled job works; the
+registry template does it weekly). `--revoked <file>` takes a YAML list of withdrawn versions:
+
+```yaml
+- name: my-plugin
+  version: 0.1.0      # leave out to revoke every version
+  reason: leaks the auth header
+```
+
+Revoked versions are left out of the index (with a note on stderr) and listed under `revoked`.
+Pyro honours a keyed source's revocations only from a signed index.
 
 ### pyro plugin dev
 Develop a plugin with a save-and-see loop. `pyro plugin dev <dir>` installs the plugin, then watches

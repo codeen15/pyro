@@ -40,6 +40,7 @@ func openPlugins() *plugin.Manager {
 	if err == nil {
 		var m *plugin.Manager
 		if m, err = plugin.Open(dir); err == nil {
+			m.SetRequireSigned(plugin.RequireSignedFromEnv(os.Getenv))
 			return m
 		}
 	}
@@ -62,6 +63,18 @@ func watchPlugins(ctx context.Context, m *plugin.Manager) (stop func()) {
 	return func() { cancel(); <-done }
 }
 
+// startPluginChecks checks the installed plugins against their sources now
+// and every 6 hours in the background (updates for the UI, revocations
+// applied), until ctx ends. Nil when there is no manager or no source.
+func startPluginChecks(ctx context.Context, m *plugin.Manager, srcs []plugin.Source) *plugin.UpdateChecker {
+	if m == nil || len(srcs) == 0 {
+		return nil
+	}
+	u := &plugin.UpdateChecker{Catalog: plugin.Catalog{Sources: srcs, Trust: plugin.OpenTrustStore(m.Dir())}, Manager: m}
+	go u.Run(ctx)
+	return u
+}
+
 // catalog returns the plugin catalogue: the sources from the environment
 // (PYRO_PLUGIN_OFFICIAL, PYRO_PLUGIN_SOURCES, PYRO_PLUGIN_INDEX), or, when
 // indexFlag is set, that index alone as the keyless source Custom.
@@ -82,7 +95,11 @@ func catalog(indexFlag string) (plugin.Catalog, error) {
 	if err != nil {
 		return plugin.Catalog{}, err
 	}
-	return plugin.Catalog{Sources: srcs}, nil
+	cat := plugin.Catalog{Sources: srcs}
+	if dir, err := pluginsDir(); err == nil {
+		cat.Trust = plugin.OpenTrustStore(dir)
+	}
+	return cat, nil
 }
 
 const noCatalogue = "no plugin catalogue configured: set PYRO_PLUGIN_SOURCES (or PYRO_PLUGIN_INDEX)"
@@ -131,7 +148,8 @@ func pluginCmd() *cobra.Command {
 			"source's keys. An <archive>.minisig beside it must verify when a source has its key; when\n" +
 			"none does, it is skipped with a warning. Otherwise the archive is looked up in the catalogue\n" +
 			"by checksum. Replacing a plugin signed by someone else (or\n" +
-			"signed, with an unsigned one) needs --force.",
+			"signed, with an unsigned one), or with an older version, needs --force. With\n" +
+			"PYRO_PLUGIN_REQUIRE_SIGNED set, only plugins a source's key verifies install.",
 		Example: "  pyro plugin install ./plugins/examples/tcp\n  pyro plugin install tcp-0.1.0.pyro-plugin\n" +
 			"  pyro plugin install redis-js@0.1.0 --source Acme",
 		Args: cobra.ExactArgs(1),
@@ -152,7 +170,7 @@ func pluginCmd() *cobra.Command {
 				if sigFile != "" {
 					return errors.New("--sig applies to an archive, not a directory")
 				}
-				info, err = m.InstallDirWith(src, plugin.InstallOptions{Replace: force})
+				info, err = m.InstallDirWith(src, plugin.InstallOptions{Replace: force, Downgrade: force})
 			} else {
 				cat, cerr := catalog(index)
 				if cerr != nil {
@@ -171,6 +189,9 @@ func pluginCmd() *cobra.Command {
 			}
 			if sc := (*plugin.SignerChangedError)(nil); errors.As(err, &sc) {
 				return fmt.Errorf("%s. Pass --force to replace it", sc)
+			}
+			if de := (*plugin.DowngradeError)(nil); errors.As(err, &de) {
+				return fmt.Errorf("%s. Pass --force to install it anyway", de)
 			}
 			if err != nil {
 				return err
@@ -191,7 +212,7 @@ func pluginCmd() *cobra.Command {
 	install.Flags().StringVar(&index, "index", "", "use only this plugin index URL, as an unsigned source (default: the configured sources)")
 	install.Flags().StringVar(&source, "source", "", "install by name from this catalogue source only")
 	install.Flags().StringVar(&sigFile, "sig", "", "the archive's signature file (default <archive>.minisig when present)")
-	install.Flags().BoolVar(&force, "force", false, "replace an installed plugin even if its signer changes")
+	install.Flags().BoolVar(&force, "force", false, "replace an installed plugin even if its signer changes or the version is older")
 	install.Flags().BoolVarP(&yes, "yes", "y", false, "approve the plugin's capabilities without asking")
 
 	approve := &cobra.Command{
@@ -285,7 +306,7 @@ func pluginCmd() *cobra.Command {
 	}
 	search.Flags().StringVar(&index, "index", "", "search only this plugin index URL (default: the configured sources)")
 
-	cmd.AddCommand(list, install, approve, toggle("enable", true), toggle("disable", false), remove, search, newPluginCmd(), packCmd(), keygenCmd(), signCmd(), indexCmd(), pluginTestCmd(), pluginDevCmd())
+	cmd.AddCommand(list, install, outdatedCmd(), updateCmd(), approve, toggle("enable", true), toggle("disable", false), remove, search, newPluginCmd(), packCmd(), keygenCmd(), signCmd(), indexCmd(), pluginTestCmd(), pluginDevCmd())
 	return cmd
 }
 
@@ -294,7 +315,12 @@ func managerOrErr() (*plugin.Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	return plugin.Open(dir)
+	m, err := plugin.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	m.SetRequireSigned(plugin.RequireSignedFromEnv(os.Getenv))
+	return m, nil
 }
 
 // installFromCatalog installs name[@version] from the catalogue (from
@@ -315,7 +341,7 @@ func installFromCatalog(ctx context.Context, m *plugin.Manager, cat plugin.Catal
 	if !prov.Verified {
 		fmt.Fprintf(stderr, "warning: %s from %s is unsigned\n", l.Name, l.Source)
 	}
-	return m.InstallArchiveWith(data, plugin.InstallOptions{Provenance: prov, Expect: note, Replace: force})
+	return m.InstallArchiveWith(data, plugin.InstallOptions{Provenance: prov, Expect: note, Replace: force, Downgrade: force})
 }
 
 // installArchiveFile installs an archive file. An explicit signature file
@@ -334,7 +360,7 @@ func installArchiveFile(ctx context.Context, m *plugin.Manager, cat plugin.Catal
 			sigFile = path + ".minisig"
 		}
 	}
-	o := plugin.InstallOptions{Replace: force}
+	o := plugin.InstallOptions{Replace: force, Downgrade: force}
 	if sigFile != "" {
 		sig, err := os.ReadFile(sigFile)
 		if err != nil {
@@ -426,6 +452,10 @@ func approveFlow(out io.Writer, m *plugin.Manager, info plugin.Info, yes bool) e
 
 func status(in plugin.Info) string {
 	switch {
+	case in.Revoked != nil:
+		return "revoked"
+	case in.Blocked:
+		return "blocked: unsigned"
 	case in.Error != "":
 		return "broken"
 	case !in.Enabled:

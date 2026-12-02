@@ -19,6 +19,7 @@ import (
 	"github.com/codeen15/pyro/internal/version"
 	"github.com/codeen15/pyro/pkg/engine/agent"
 	"github.com/codeen15/pyro/pkg/engine/load"
+	"github.com/codeen15/pyro/pkg/engine/plugin"
 )
 
 func agentCmd() *cobra.Command {
@@ -71,6 +72,13 @@ func agentCmd() *cobra.Command {
 			if srv.Plugins = openPlugins(); srv.Plugins != nil {
 				defer srv.Plugins.Close()
 				defer watchPlugins(ctx, srv.Plugins)()
+				// Revocations reach agents too: an agent with catalogue
+				// sources configured checks its own plugins.
+				srcs, err := plugin.SourcesFromEnv(os.Getenv)
+				if err != nil {
+					return err
+				}
+				startPluginChecks(ctx, srv.Plugins, srcs)
 			}
 			if connect != "" {
 				if generated {

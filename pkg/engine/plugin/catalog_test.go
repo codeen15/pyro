@@ -21,6 +21,31 @@ type testRepo struct {
 	mu    sync.Mutex
 	files map[string][]byte
 	index Index
+	// idxKey, when set, signs the served index with idxNote.
+	idxKey  *minisign.PrivateKey
+	idxNote IndexNote
+	// frozen, when set, is served as the index and its signature instead.
+	frozen, frozenSig []byte
+}
+
+// indexBytes returns the index and its signature (nil when unsigned) as
+// served now. The caller holds r.mu.
+func (r *testRepo) indexBytes() ([]byte, []byte) {
+	if r.frozen != nil {
+		return r.frozen, r.frozenSig
+	}
+	b, err := json.Marshal(r.index)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if r.idxKey == nil {
+		return b, nil
+	}
+	sig, err := SignIndex(*r.idxKey, b, r.idxNote)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return b, sig
 }
 
 func newRepo(t *testing.T) *testRepo {
@@ -28,8 +53,17 @@ func newRepo(t *testing.T) *testRepo {
 	r.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		if req.URL.Path == "/index.json" {
-			_ = json.NewEncoder(w).Encode(r.index)
+		if req.URL.Path == "/index.json" || req.URL.Path == "/index.json.minisig" {
+			idx, sig := r.indexBytes()
+			if req.URL.Path == "/index.json" {
+				_, _ = w.Write(idx)
+			} else if sig != nil {
+				_, _ = w.Write(sig)
+			} else if b, ok := r.files[req.URL.Path]; ok {
+				_, _ = w.Write(b)
+			} else {
+				http.NotFound(w, req)
+			}
 			return
 		}
 		b, ok := r.files[req.URL.Path]

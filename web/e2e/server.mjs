@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { pluginsDir } from "./plugins-dir.mjs";
+import { catalogDir, pluginsDir } from "./plugins-dir.mjs";
 
 const TARGET = 7891;
 const PYRO = 7890;
@@ -162,7 +162,8 @@ const bin = resolve(process.env.PYRO_BIN ?? "../bin/pyro");
 
 // A signed catalogue: redis-js packed, signed by github:e2e with a fresh key
 // and indexed. Any failing step stops the run (execFileSync throws).
-const catalog = join(root, "catalog");
+const catalog = catalogDir;
+rmSync(catalog, { recursive: true, force: true });
 mkdirSync(catalog);
 const cli = (...args) => {
   try {
