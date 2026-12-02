@@ -265,6 +265,8 @@ pyro plugin install tcp@0.1.0 --source Acme       # from one source
 pyro plugin install tcp-0.1.0.pyro-plugin --sig tcp-0.1.0.pyro-plugin.minisig
 pyro plugin install tcp --index https://…/index.json  # this index only, as the unsigned source Custom
 pyro plugin list | approve <n> | enable <n> | disable <n> | remove <n>
+pyro plugin outdated                              # newer or revoked versions in each plugin's source
+pyro plugin update [name...] [--yes]              # newest version from the same source
 pyro plugin search [query] [--index …]            # every source; unreadable ones are warnings
 pyro plugin pack <dir>                            # writes <name>-<version>.pyro-plugin (same bytes every time), prints its sha256
 make plugins                                      # builds and packs the examples into plugins/dist
@@ -278,7 +280,33 @@ looked up by sha256 in the keyed sources, and installs as Unsigned if none lists
 install as Unsigned.
 Replacing a plugin installed with a verified signature by a different signer or an unsigned one
 needs `--force` (`pyro plugin dev` and `test` always replace); any signer change resets approval.
-`list` shows the signer label (`Approved by Pyro`, `Signed by <source>`, `Unsigned`).
+Installing an older version than the installed one also needs `--force` (API: `409 downgrade`,
+confirmed with `downgrade`); the same version again does not.
+`list` shows the signer label (`Approved by Pyro`, `Signed by <source>`, `Unsigned`) and the
+status (`ready`, `needs approval`, `disabled`, `broken`, `revoked`, `blocked: unsigned`).
+
+### Updates and revocations
+A check compares each installed plugin whose provenance names a configured source with that
+source's index: a higher version there (verified, for a plugin installed verified) is an
+update, and a matching entry in the index's `revoked` list is a revocation. Plugins with no
+source (folders, unrecognised files) are not checked. `pyro serve`, the team server and
+`pyro agent` run it at start and every 6 hours (`plugin.UpdateChecker`); `pyro plugin outdated`
+and `update`, `GET /plugins/updates` and the UI's **Check for updates** run it on demand.
+
+A revocation is recorded in `state.json` (`revoked`: source, version, reason). A revoked
+plugin is listed with `revoked` set and `ready: false`, and calls fail with `ErrRevoked`. A
+check that reads the source and no longer finds the revocation clears it; a check that can't
+read the source keeps it; installing any version clears it. A revoked version is not listed
+and installing it by name fails (`<name>@<version> was revoked by <source>: <reason>`; API:
+`422 revoked`).
+
+### Requiring signatures
+`PYRO_PLUGIN_REQUIRE_SIGNED` (`1`, `true`, `yes` or `on`) allows only plugins whose signature a
+configured source verified (`provenance.verified`). Other installs fail with
+`ErrUnsignedBlocked` (API: `422 unsigned_blocked`), and unsigned plugins already installed are
+listed with `blocked: true` and `ready: false` and don't run. It applies to the process that
+reads it, so set it for every process sharing the plugins folder: the CLI, `pyro serve`, the
+team server and agents. `GET /plugins` reports it as `requireSigned`.
 
 Plugins install to `~/.pyro/plugins/<name>/` (or `$PYRO_PLUGINS_DIR`); approvals, enabled
 state and settings are in `state.json` there; compiled modules are cached in `cache/`.
@@ -305,9 +333,27 @@ An index is a JSON file; archive URLs may be relative to it, and every entry nee
 | `author` | Who the entry says published it. Pyro shows the author from the signature's signed comment, not this field, so a catalogue cannot claim a different one |
 | `repository` | Where the plugin's source code lives |
 
+The index may also list revoked versions at the top level, next to `plugins`:
+`"revoked": [{"name": "tcp", "version": "0.1.0", "reason": "leaks the auth header"}]` (no
+`version` revokes every version). Revoked entries are never listed or installed. A keyless
+source's revocations always apply; a keyed source's apply only when its index is signed.
+
+### Signed index
+A keyed source may sign the exact bytes of `index.json` with the same key, served next to it as
+`index.json.minisig`. Its trusted comment is
+`pyro-index signed=<unix seconds> expires=<unix seconds>` (a different prefix from plugin
+signatures, so neither can stand in for the other). When the file is there, Pyro requires it
+to verify against the source's keys and not be expired, and remembers the newest `signed` time
+per source and index URL in `sources.json` in the plugins folder. From then on it refuses an
+index signed earlier (`plugin index is older than one already seen`), an expired one
+(`plugin index has expired`) or one with no signature (`plugin index is no longer signed`);
+the source is reported as unreadable and the others still answer. A reply that isn't a minisign
+file (a 404, or a host's fallback page) counts as no signature. Sources that have never served a
+signed index are read as before. A new machine has no record, so it accepts any signed index
+that hasn't expired: expiry is what bounds how stale a copy can be.
 The CLI reads indexes from the catalogue sources: `PYRO_PLUGIN_SOURCES` (below) and `PYRO_PLUGIN_INDEX`, a
 single unsigned source named `Custom`; `--index` uses one index alone. `pyro serve` and the team server read the same sources for the REST API and the UI (`GET /plugins/index`, `POST /plugins/index/install`; see `docs/api.md`), and refuse to start when `PYRO_PLUGIN_SOURCES` is malformed.
-The UI's **Install a plugin** page lists the catalogue with a signer badge per entry (`Approved by Pyro`, `Signed by <source>` or `Unsigned`, plus the signed author), shows each unreadable source as a warning, and asks before a signer change (`Replace <name>?`, retrying with `replace`); a plugin's page shows the same badge in its header and approval panel.
+The UI's **Install a plugin** page lists the catalogue with a signer badge per entry (`Approved by Pyro`, `Signed by <source>` or `Unsigned`, plus the signed author), shows each unreadable source as a warning, and asks before a signer change (`Replace <name>?`, retrying with `replace`) or an older version (`Install an older <name>?`, retrying with `downgrade`); a plugin's page shows the same badge in its header and approval panel, an **Update** button when its source has a newer version, and the reason when it was revoked. With `PYRO_PLUGIN_REQUIRE_SIGNED`, the page says so and disables **Install** on unsigned entries.
 
 ## Signing and running your own catalogue
 Plugin archives are signed with [minisign](https://jedisct1.github.io/minisign/) (prehashed
@@ -332,6 +378,15 @@ A source with keys lists only entries whose signature verifies against one of th
 an install whose archive does not match its signature. A bad signature is never treated as
 unsigned. To rotate a key, list both public keys for a while.
 
+To sign the index too, add `--key` (and `--revoked revoked.yaml` to withdraw versions):
+
+```sh
+pyro plugin index catalogue --base-url https://plugins.acme.internal --key acme.key --valid-days 30
+```
+
+Upload `index.json.minisig` with the index, and re-sign before it expires: once your users have
+seen a signed index, an expired one stops the source from loading (see [Signed index](#signed-index)).
+
 Re-run `pyro plugin index` after adding archives; it keeps the order stable, so the index diffs
 cleanly in version control. `pyro plugin sign` reads the plugin's name and version from the
 archive; if you change the archive, sign it again (`index` refuses a signature that is for a
@@ -349,8 +404,8 @@ as `Approved by Pyro`. To add or update a plugin, open a pull request there:
 2. Add `plugin.meta.yaml` with `author: github:<handle>`. The author is signed into the
    signature and shown to users; it follows the same rule as `pyro plugin sign --author`
    (letters, digits and `._:@/+-`, at most 100 characters).
-3. Bump `version` in `pyro-plugin.yaml` when you change an existing plugin. The check fails a
-   changed plugin whose version equals the one on `main`.
+3. Raise `version` in `pyro-plugin.yaml` when you change an existing plugin. The check fails a
+   changed plugin whose version equals, or is lower than, the one on `main`.
 4. Optionally add `test.args`, one line of `pyro plugin test` arguments (for example
    `--protocol redis --url redis://127.0.0.1:6379 --body PING`), run as part of the build; it
    must pass without network access. The line is split on whitespace and there is no shell
@@ -366,9 +421,11 @@ the code does.
 ## Setting up the catalogue (maintainers)
 `deploy/plugin-registry/` in the Pyro repository is the template for the `pyro-plugins`
 repository: the build script, a `check.yml` (pull requests: build what changed, require a
-version bump and a valid `plugin.meta.yaml`), a `publish.yml` (pushes to `main`: a `build` job
-builds and tests every plugin with no secrets, a `sign` job signs the archives it hands over and
-writes the index, and `deploy` publishes to Pages), CODEOWNERS, a pull request template and a README. Nothing in it
+higher version, a valid `plugin.meta.yaml` and a `revoked.yaml` that parses), a `publish.yml`
+(pushes to `main` and weekly: a `build` job builds and tests every plugin with no secrets, a
+`sign` job copies only the archives the manifests name, signs them, writes the index with
+`revoked.yaml` and signs it for 30 days, and `deploy` publishes to Pages), `revoked.yaml`,
+CODEOWNERS, a pull request template and a README. Nothing in it
 runs in the Pyro repository's own CI; GitHub only reads workflows from the root `.github/`.
 
 One-time setup, also in the template's README:
@@ -391,6 +448,6 @@ One-time setup, also in the template's README:
 
 Both workflows install Pyro with `go install github.com/codeen15/pyro/cmd/pyro@$PYRO_VERSION`
 using the Go minor of Pyro's `go.mod` (`go-version: '1.27.x'`; bump it with `PYRO_VERSION`);
-`PYRO_VERSION` is a commit and should move to the first release tag that includes the plugin
-commands. Since the index is rebuilt from the repository on each push, it lists only the
+`PYRO_VERSION` is a commit that predates `index --key` and `--revoked`, so it must move to the
+first release tag with them (Phase 19) before the first publish. Since the index is rebuilt from the repository on each push, it lists only the
 current version of each plugin.

@@ -741,6 +741,43 @@ export interface PluginInfo {
   settings?: Record<string, string>;
   /** Where the installed archive came from and who signed it. */
   provenance?: Provenance;
+  /** Set when the plugin's source withdrew this version; it doesn't run. */
+  revoked?: Revocation;
+  /** Unsigned while the server allows only signed plugins; it doesn't run. */
+  blocked?: boolean;
+}
+
+/** A version a catalogue source withdrew (no version: every version). */
+export interface Revocation {
+  name: string;
+  version?: string;
+  reason?: string;
+}
+
+/** What an installed plugin's source says about it. */
+export interface PluginUpdateStatus {
+  name: string;
+  version: string;
+  source: string;
+  /** A newer version in the source (absent when current). */
+  latest?: string;
+  revoked?: Revocation;
+}
+
+/** How a source's index was checked. Times are Unix seconds. */
+export interface SourceStatus {
+  source: string;
+  indexSigned: boolean;
+  signed?: number;
+  expires?: number;
+}
+
+/** One check of the installed plugins against their sources. */
+export interface PluginCheck {
+  checked: string;
+  plugins: PluginUpdateStatus[];
+  sources: SourceStatus[];
+  errors: SourceError[];
 }
 
 /** Who vouched for a plugin. `signer` is the catalogue source whose key verified it
@@ -760,6 +797,10 @@ export interface PluginList {
   /** Catalogue source names, in install priority order. */
   sources: string[];
   dir?: string;
+  /** Only plugins with a verified signature install and run (PYRO_PLUGIN_REQUIRE_SIGNED). */
+  requireSigned?: boolean;
+  /** The last background check for updates and revocations, when one ran. */
+  check?: PluginCheck;
 }
 
 /** A catalogue entry. Title, description, kinds and repository are the index's own
@@ -801,6 +842,24 @@ export interface SignerChanged {
 
 export function signerChanged(e: unknown): SignerChanged | null {
   return e instanceof ApiError && e.status === 409 && e.body?.code === "signer_changed" ? (e.body as unknown as SignerChanged) : null;
+}
+
+/** The 409 body when an install would replace a plugin with an older version. */
+export interface Downgrade {
+  code: "downgrade";
+  name: string;
+  from: string;
+  to: string;
+}
+
+export function downgrade(e: unknown): Downgrade | null {
+  return e instanceof ApiError && e.status === 409 && e.body?.code === "downgrade" ? (e.body as unknown as Downgrade) : null;
+}
+
+/** Confirmations an install can carry after the server asked for them. */
+export interface InstallConfirm {
+  replace?: boolean;
+  downgrade?: boolean;
 }
 
 /** How a plugin's signer is shown (mirrors the server's SignerLabel). */
@@ -994,14 +1053,21 @@ export const api = {
   startLoadTest: (name: string, body: { environment?: string; confirmHosts?: boolean; distributed?: boolean; agents?: string[] }) =>
     call<{ id: string; test: string }>("POST", `/loadtests/${encodeURIComponent(name)}/start`, body),
   plugins: () => call<PluginList>("GET", "/plugins"),
-  installPlugin: (archive: Blob, replace = false) => call<InstalledPlugin>("POST", `/plugins${replace ? "?replace=1" : ""}`, archive),
+  installPlugin: (archive: Blob, c: InstallConfirm = {}) => {
+    const qs = new URLSearchParams();
+    if (c.replace) qs.set("replace", "1");
+    if (c.downgrade) qs.set("downgrade", "1");
+    const q = qs.toString();
+    return call<InstalledPlugin>("POST", `/plugins${q ? `?${q}` : ""}`, archive);
+  },
+  checkPluginUpdates: () => call<PluginCheck>("GET", "/plugins/updates"),
   approvePlugin: (name: string) => call<PluginInfo>("POST", `/plugins/${encodeURIComponent(name)}/approve`),
   enablePlugin: (name: string, enabled: boolean) => call<PluginInfo>("POST", `/plugins/${encodeURIComponent(name)}/enabled`, { enabled }),
   configurePlugin: (name: string, config: Record<string, string>) => call<PluginInfo>("PUT", `/plugins/${encodeURIComponent(name)}/config`, { config }),
   removePlugin: (name: string) => call<void>("DELETE", `/plugins/${encodeURIComponent(name)}`),
   searchPlugins: (q: string) => call<{ entries: Listing[]; errors: SourceError[] }>("GET", `/plugins/index?q=${encodeURIComponent(q)}`),
-  installFromIndex: (name: string, version?: string, source?: string, replace?: boolean) =>
-    call<PluginInfo>("POST", "/plugins/index/install", { name, version, source, replace }),
+  installFromIndex: (name: string, version?: string, source?: string, c: InstallConfirm = {}) =>
+    call<PluginInfo>("POST", "/plugins/index/install", { name, version, source, replace: c.replace, downgrade: c.downgrade }),
   loadRuns: (test?: string) => call<LoadRunRow[]>("GET", `/loadruns${test ? `?test=${encodeURIComponent(test)}` : ""}`),
   loadRun: (id: string) => call<LoadRunView>("GET", `/loadruns/${id}`),
   stopLoadRun: (id: string, abort = false) => call<void>("POST", `/loadruns/${id}/stop${abort ? "?abort=1" : ""}`),

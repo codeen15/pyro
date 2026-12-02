@@ -8,8 +8,8 @@ permissions:
 
 env:
   # Pyro builds the archives. Pinned to a commit so a plugin check never changes under you.
-  # Switch to the next release tag (for example v0.2.0) once a release has `pyro plugin pack`,
-  # `sign` and `index`, and keep this in step with publish.yml.
+  # Switch to the first release tag that has `pyro plugin pack`, `sign` and `index --key`
+  # (Phase 19; this pin predates `--key` and `--revoked`), and keep this in step with publish.yml.
   PYRO_VERSION: 91927998985eab53e78fed56037b3fb490ae970d
 
 jobs:
@@ -78,10 +78,19 @@ jobs:
               if [ "$new" = "$old" ]; then
                 echo "::error::plugins/$name changed but its version is still $old; bump 'version' in pyro-plugin.yaml"
                 failed=1
+              elif [ "$(printf '%s\n%s\n' "$old" "$new" | sort -V | tail -n 1)" != "$new" ]; then
+                echo "::error::plugins/$name goes from $old to $new; a new version must be higher (Pyro asks before installing an older one)"
+                failed=1
               fi
             fi
           done
           exit "$failed"
+      - name: Revocations parse
+        run: |
+          set -euo pipefail
+          [ -f revoked.yaml ] || exit 0
+          empty=$(mktemp -d)
+          pyro plugin index "$empty" --revoked revoked.yaml
       - name: Build, pack, install and test
         # build.sh also fails when plugin.meta.yaml is missing or its author is invalid.
         env:

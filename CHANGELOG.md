@@ -8,6 +8,23 @@
   between pages. Sidebar rows for requests, load tests and plugins are real links (copy the
   address, open in a new tab). A link to something that no longer exists says so, and a team link to a project
   you aren't a member of says you don't have access instead of opening another project.
+- Plugin trust and updates: Pyro checks installed plugins against the source each came from
+  (at start and every 6 hours in `pyro serve`, the team server and agents; **Check for updates**
+  in the app; `pyro plugin outdated`) and offers newer versions (**Update** on a plugin's page,
+  `pyro plugin update`). A source can revoke a version: it disappears from the catalogue, can't
+  be installed, and stops running where installed, with the source's reason shown. A source can
+  sign its whole index (`pyro plugin index --key`, `--valid-days`, `--revoked`); Pyro then
+  refuses an older, expired or unsigned copy of it. `PYRO_PLUGIN_REQUIRE_SIGNED=1` allows only
+  signed plugins. New API: `GET /api/v1/plugins/updates`; `GET /api/v1/plugins` adds
+  `requireSigned`, `check` and per-plugin `revoked` and `blocked`. The registry template signs
+  its index weekly, publishes only the archives its manifests name, requires a higher version
+  and has a `revoked.yaml`.
+- **Breaking:** installing an older version of an installed plugin now asks first: the CLI needs
+  `--force`, and the API answers `409 {code: "downgrade"}` unless `?downgrade=1` (upload) or
+  `downgrade: true` (catalogue install).
+- **Breaking:** `pyro agent` now reads the plugin sources (`PYRO_PLUGIN_SOURCES`,
+  `PYRO_PLUGIN_INDEX`) to check its own plugins, so a malformed value stops it at startup, as it
+  already did for `pyro serve`.
 - Plugin sharing: install plugins from signed catalogues and see who signed them. Each plugin
   is signed with minisign by its source's key; `pyro plugin install` and `search` and the app's
   **Install a plugin** page use every configured source (`PYRO_PLUGIN_SOURCES`,
@@ -18,9 +35,9 @@
   `pyro plugin keygen`, `sign` and `index`, and `--source`, `--sig` and `--force` on install.
   `pyro plugin pack` now writes the same bytes for the same files. The official catalogue is
   built in but inactive until its URL and keys are set. `deploy/plugin-registry` is a
-  repository template that builds, checks, signs and publishes a catalogue. Known limits: an
-  index can serve an older signed version, and an install that names no source can fall through
-  to a lower-priority source if a higher one drops the entry.
+  repository template that builds, checks, signs and publishes a catalogue. Known limit: an
+  install that names no source can fall through to a lower-priority source if a higher one
+  drops the entry.
 - **Breaking:** `GET /api/v1/plugins/index` now returns `{entries, errors}` instead of an array
   of entries (`errors` lists the sources that couldn't be read).
 - **Breaking:** an invalid `PYRO_PLUGIN_SOURCES` or `PYRO_PLUGIN_INDEX` (for example plain

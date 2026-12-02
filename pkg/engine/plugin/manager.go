@@ -31,6 +31,11 @@ var (
 	// ErrReloaded: the plugin was replaced or removed between looking it
 	// up and calling it. Execute, Sign and Process retry once on it.
 	ErrReloaded = errors.New("plugin was reloaded")
+	// ErrRevoked: the source the plugin came from has withdrawn this version.
+	ErrRevoked = errors.New("plugin version was revoked by its source")
+	// ErrUnsignedBlocked: the policy (PYRO_PLUGIN_REQUIRE_SIGNED) allows only
+	// plugins with a verified signature.
+	ErrUnsignedBlocked = errors.New("unsigned plugins are blocked by policy (PYRO_PLUGIN_REQUIRE_SIGNED)")
 )
 
 // reloaded is ErrReloaded with the plugin's name.
@@ -58,6 +63,12 @@ type Info struct {
 	// Provenance says where the plugin came from and who signed it (zero
 	// for plugins installed from a folder or file).
 	Provenance Provenance `json:"provenance"`
+	// Revoked is set when the plugin's source has withdrawn this version;
+	// the plugin does not run until it is updated or removed.
+	Revoked *Revocation `json:"revoked,omitempty"`
+	// Blocked: the plugin is unsigned and the policy allows only signed
+	// plugins, so it does not run.
+	Blocked bool `json:"blocked,omitempty"`
 }
 
 type loaded struct {
@@ -85,6 +96,8 @@ type Manager struct {
 	// precompile: Precompile ran; Reload precompiles the JS runtime for
 	// JS plugins it finds.
 	precompile bool
+	// requireSigned: only plugins with a verified signature install and run.
+	requireSigned bool
 
 	subMu   sync.Mutex
 	subs    map[int]func()
@@ -118,6 +131,32 @@ func OpenWithCache(dir, cacheDir string) (*Manager, error) {
 
 func (m *Manager) Dir() string { return m.dir }
 
+// SetRequireSigned turns the signed-only policy on or off: when on, only
+// plugins whose signature was verified against a configured source install
+// and run; others stay listed but blocked.
+func (m *Manager) SetRequireSigned(on bool) {
+	m.mu.Lock()
+	m.requireSigned = on
+	m.mu.Unlock()
+	m.notify()
+}
+
+// RequireSigned reports whether the signed-only policy is on.
+func (m *Manager) RequireSigned() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.requireSigned
+}
+
+// RequireSignedFromEnv reads PYRO_PLUGIN_REQUIRE_SIGNED (1, true, yes or on).
+func RequireSignedFromEnv(getenv func(string) string) bool {
+	switch strings.ToLower(strings.TrimSpace(getenv("PYRO_PLUGIN_REQUIRE_SIGNED"))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
 func (m *Manager) info(l *loaded) Info {
 	ps := m.st.Plugins[l.man.Name]
 	in := Info{Manifest: *l.man}
@@ -128,11 +167,15 @@ func (m *Manager) info(l *loaded) Info {
 		if ps.Provenance != nil {
 			in.Provenance = *ps.Provenance
 		}
+		if r := ps.Revoked; r != nil && r.Version == l.man.Version {
+			in.Revoked = &Revocation{Name: l.man.Name, Version: r.Version, Reason: r.Reason}
+		}
 	}
+	in.Blocked = m.requireSigned && !in.Provenance.Verified
 	if l.err != nil {
 		in.Error = l.err.Error()
 	}
-	in.Ready = in.Enabled && in.Approved && l.err == nil
+	in.Ready = in.Enabled && in.Approved && l.err == nil && in.Revoked == nil && !in.Blocked
 	return in
 }
 
@@ -172,6 +215,16 @@ type InstallOptions struct {
 	// Replace confirms an install that changes the signer of a plugin whose
 	// installed copy was verified (see SignerChangedError).
 	Replace bool
+	// Downgrade confirms an install of an older version than the one
+	// installed (see DowngradeError).
+	Downgrade bool
+}
+
+// DowngradeError: the install would replace a plugin with an older version.
+type DowngradeError struct{ Name, From, To string }
+
+func (e *DowngradeError) Error() string {
+	return fmt.Sprintf("%s %s is installed; %s is older", e.Name, e.From, e.To)
 }
 
 // SignerChangedError: the install would replace a verified plugin with one
@@ -321,8 +374,14 @@ func (m *Manager) install(man *Manifest, manifest, module []byte, o InstallOptio
 // replace moves an unpacked plugin into place and records it. The caller
 // holds m.mu. Info is empty when nothing changed on disk.
 func (m *Manager) replace(man *Manifest, tmp, dest string, o InstallOptions) (Info, error) {
-	// A verified plugin is not swapped for another signer without the
-	// caller's say-so; checked before anything on disk changes.
+	if m.requireSigned && !o.Provenance.Verified {
+		return Info{}, fmt.Errorf("%s: %w", man.Name, ErrUnsignedBlocked)
+	}
+	// An older version, or a verified plugin swapped for another signer,
+	// needs the caller's say-so; checked before anything on disk changes.
+	if old := m.byNm[man.Name]; old != nil && versionLess(man.Version, old.man.Version) && !o.Downgrade {
+		return Info{}, &DowngradeError{Name: man.Name, From: old.man.Version, To: man.Version}
+	}
 	if ps := m.st.Plugins[man.Name]; ps != nil && ps.Provenance != nil {
 		if p := *ps.Provenance; p.Verified && p.Signer != o.Provenance.Signer && !o.Replace {
 			return Info{}, &SignerChangedError{Name: man.Name, From: SignerLabel(p), To: SignerLabel(o.Provenance)}
@@ -361,6 +420,7 @@ func (m *Manager) replace(man *Manifest, tmp, dest string, o InstallOptions) (In
 			ps.Approved, ps.ApprovedMemoryMB = nil, 0
 		}
 		ps.Provenance = nil
+		ps.Revoked = nil
 		if o.Provenance != (Provenance{}) {
 			prov := o.Provenance
 			ps.Provenance = &prov
@@ -576,6 +636,10 @@ func (m *Manager) find(ctx context.Context, kind, id string) (*loaded, *pluginSt
 		return nil, nil, fmt.Errorf("plugin %s is broken: %v", hit.man.Name, hit.err)
 	case !info.Enabled:
 		return nil, nil, fmt.Errorf("plugin %s: %w", hit.man.Name, ErrDisabled)
+	case info.Blocked:
+		return nil, nil, fmt.Errorf("plugin %s: %w", hit.man.Name, ErrUnsignedBlocked)
+	case info.Revoked != nil:
+		return nil, nil, fmt.Errorf("plugin %s %s: %w (%s); update or remove it", hit.man.Name, hit.man.Version, ErrRevoked, revokedText(info))
 	case !info.Approved:
 		return nil, nil, fmt.Errorf("plugin %s: %w (review its capabilities in Plugins)", hit.man.Name, ErrNotApproved)
 	}

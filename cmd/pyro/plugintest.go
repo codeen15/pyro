@@ -163,6 +163,7 @@ func openForTest(arg string, cfg map[string]string) (*plugin.Manager, plugin.Inf
 			remove()
 			return nil, plugin.Info{}, noop, err
 		}
+		m.SetRequireSigned(plugin.RequireSignedFromEnv(os.Getenv))
 		cleanup := func() { m.Close(); remove() }
 		info, err := m.InstallDirWith(arg, plugin.InstallOptions{Approve: true, Replace: true})
 		if err == nil && len(cfg) > 0 {

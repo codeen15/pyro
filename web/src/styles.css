@@ -2678,6 +2678,10 @@ a.hist-row:hover {
 .plugin-row-status + .plugin-row-version {
   margin-left: 0;
 }
+/* An update is a hint, not a problem: neutral, the arrow says it. */
+.plugin-row-update {
+  color: var(--text-muted);
+}
 
 /* Plugin and install pages: one card. */
 .plugin-card {

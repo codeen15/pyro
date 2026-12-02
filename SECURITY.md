@@ -123,10 +123,31 @@ generate a lot of traffic. Its defences, by boundary:
   sources come from `PYRO_PLUGIN_SOURCES`, `PYRO_PLUGIN_OFFICIAL` and `PYRO_PLUGIN_INDEX`
   (the environment, so only whoever runs the server adds one). An install with no source named
   fails closed if a higher-priority source can't be reached, rather than falling through.
-- Known limits: a source can serve an older, still validly signed version (rollback is not
-  prevented, and there are no revocation lists). Whoever controls a higher-priority index,
-  without its key, can drop an entry so an install with no source named falls through to a
-  lower-priority source; name the source (`--source`, or the source in the UI) to avoid that.
+- A keyed source can sign its whole index (`index.json.minisig`, trusted comment
+  `pyro-index signed=… expires=…`). Once a plugins folder has accepted a signed index from a
+  source (recorded per source name and index URL in `sources.json`), that source's index must
+  stay signed, unexpired and no older than the newest one accepted, or the source is reported
+  unreadable. This stops a mirror or an attacker on the hosting from replaying an old snapshot
+  (to keep a revoked or vulnerable version installable) or freezing the catalogue, for as long
+  as the record lasts; a new machine accepts any unexpired signed index, so the expiry (30 days
+  in the registry template) bounds how stale it can be. A keyed source that has never signed
+  its index is read as before.
+- Revocations: a signed index's `revoked` list withdraws versions. They are not listed or
+  installable, and an installed copy from that source stops running (`revoked` in
+  `state.json`) after the next check (start and every 6 hours in `serve`, the team server and
+  agents; on demand in the CLI and UI). A keyed source's revocations count only from a signed
+  index, so someone who can change the index without the key can't switch plugins off. The
+  same unsigned archive installed from a file, with no source recorded, isn't covered.
+- Replacing a plugin with an older version needs confirmation (`409 downgrade`, `--force`).
+- `PYRO_PLUGIN_REQUIRE_SIGNED` makes a process install and run only plugins a configured
+  source's key verified. It is set by whoever runs the process, like the sources, and must be
+  set on every process sharing a plugins folder.
+- Known limits: whoever controls a higher-priority index, without its key, can drop an entry
+  (or, for a source that doesn't sign its index, serve an older entry) so an install with no
+  source named falls through to a lower-priority source or an older version; name the source
+  (`--source`, or the source in the UI) to avoid that. Revocation and freshness are only as
+  timely as the last successful check; a machine that can't reach the source keeps running
+  what it has.
 - Registry maintainers (`deploy/plugin-registry`): the signing key lives in a `plugin-signing`
   environment limited to `main`, and only the publish workflow's `sign` job uses it. That job
   signs the archives the `build` job hands over as an artifact and never runs plugin code; the
