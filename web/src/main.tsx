@@ -97,8 +97,8 @@ function TeamRoot({ config }: { config: AuthConfig }) {
       return (
         <Result
           status="403"
-          title="You don't have access to this project"
-          subTitle="The link points to a project you aren't a member of. Ask its owner to invite you."
+          title="This project doesn't exist, or you aren't a member"
+          subTitle="If someone shared this link with you, ask them to invite you to the project."
           extra={
             <Button type="primary" onClick={() => window.location.assign("/")}>
               Open my projects

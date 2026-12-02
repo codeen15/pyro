@@ -42,6 +42,11 @@ const NO_ADDRESS = ["history:"];
 
 const encodePath = (p: string) => p.split("/").map(encodeURIComponent).join("/");
 
+/** Whether a page belongs to the team server rather than a project (/admin, /account…). */
+export function isTeamPage(selected: string): boolean {
+  return ROUTES.some((r) => r.team && (r.rest ? selected.startsWith(r.key) && selected.length > r.key.length : selected === r.key));
+}
+
 function encodeRest(rest: Route["rest"], s: string): string {
   if (rest === "segment") return encodeURIComponent(s);
   if (rest === "pair") {
@@ -59,7 +64,11 @@ export function toPath(selected: string | null, project: string | null): string 
   for (const r of ROUTES) {
     const hit = r.rest ? selected.startsWith(r.key) && selected.length > r.key.length : selected === r.key;
     if (!hit) continue;
-    const path = r.rest ? r.path + encodeRest(r.rest, selected.slice(r.key.length)) : r.path;
+    let rest = r.rest ? selected.slice(r.key.length) : "";
+    // A docs anchor is the address's #hash.
+    let hash = "";
+    if (r.key === "docs:" && rest.includes("#")) [rest, hash] = [rest.slice(0, rest.indexOf("#")), rest.slice(rest.indexOf("#"))];
+    const path = (r.rest ? r.path + encodeRest(r.rest, rest) : r.path) + hash;
     return r.team ? path : prefix + path;
   }
   return prefix + REQUESTS + encodePath(selected);
@@ -69,10 +78,14 @@ export type Address = { project: string | null; selected: string | null; known: 
 
 const UNKNOWN: Address = { project: null, selected: null, known: false };
 
-/** The page an address names. `known` is false for a path that names no page. */
-export function fromPath(pathname: string): Address {
+/** The page an address (path, optionally with its #hash) names. `known` is
+ * false for a path that names no page. */
+export function fromPath(address: string): Address {
+  const i = address.indexOf("#");
+  const [pathname, hash] = i < 0 ? [address, ""] : [address.slice(0, i), address.slice(i)];
   try {
-    return parse(pathname);
+    const a = parse(pathname);
+    return a.selected?.startsWith("docs:") && hash.length > 1 ? { ...a, selected: a.selected + hash } : a;
   } catch {
     return UNKNOWN; // malformed percent-encoding
   }

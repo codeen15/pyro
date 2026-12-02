@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Checkbox, Input, Skeleton, Tabs, Tooltip } from "antd";
 import { Check, Eye, EyeOff, Plus, RotateCcw, Save, Trash2, Upload } from "../icons";
-import { api, type CollectionSettings, type Variable } from "../api";
+import { api, ApiError, type CollectionSettings, type Variable } from "../api";
+import { NotFound } from "./NotFound";
 import { AuthEditor } from "./RequestEditor";
 import { ProcessorList, TimerEditor, postList, preList, setPost, setPre } from "./Processors";
 import { MockPanel } from "./Mock";
@@ -49,6 +50,7 @@ export function SettingsPage({ path }: { path: string }) {
         </section>
       </div>
     );
+  if (q.error instanceof ApiError && q.error.status === 404) return <NotFound title="This collection or folder doesn't exist" back={{ label: "Home", to: null }} />;
   if (q.error)
     return (
       <div className="page">

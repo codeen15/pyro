@@ -1,6 +1,6 @@
 import { create } from "zustand";
-import { openProject, type ImportReport, type PyroRequest, type SendResult } from "./api";
-import { toPath } from "./routes";
+import { currentProject, type ImportReport, type PyroRequest, type SendResult } from "./api";
+import { fromPath, isTeamPage, toPath } from "./routes";
 
 // Per-viewer conveniences only; the workspace files are the source of truth.
 function load(key: string): string | null {
@@ -54,10 +54,12 @@ export type SelectOptions = {
   replace?: boolean;
 };
 
-/** Writes a page's address into the address bar, adding a history entry. */
-function writeAddress(selected: string | null, replace = false) {
-  const path = toPath(selected, openProject());
-  if (path === null || path === window.location.pathname) return;
+/** Writes a page's address into the address bar, adding a history entry.
+ * A page with no address of its own (a History item) gets the home address. */
+export function writeAddress(selected: string | null, replace = false) {
+  const project = currentProject();
+  const path = toPath(selected, project) ?? toPath(null, project)!;
+  if (path === window.location.pathname + window.location.hash) return;
   if (replace) window.history.replaceState(null, "", path);
   else window.history.pushState(null, "", path);
 }
@@ -74,14 +76,24 @@ export function applyTheme(t: Theme) {
 let scope = "";
 const key = (k: string) => `pyro.${scope}${k}`;
 
+/** The page to open: the address bar's, else the remembered one. Team pages
+ * (/admin…) only exist on a team server. */
+function startPage(team: boolean): Pick<AppState, "selected" | "unknownAddress"> {
+  const addr = fromPath(window.location.pathname + window.location.hash);
+  const teamPageHere = addr.selected !== null && isTeamPage(addr.selected) && !team;
+  if (!addr.known || teamPageHere) return { selected: null, unknownAddress: true };
+  return { selected: addr.selected ?? load(key("selected")), unknownAddress: false };
+}
+
 /** Remembers per-project state under this project's id (team server). */
 export function setStorageScope(projectId: string) {
   scope = `${projectId}.`;
-  useApp.setState({ selected: load(key("selected")), environment: load(key("environment")) });
+  useApp.setState({ ...startPage(true), environment: load(key("environment")) });
 }
 
 export const useApp = create<AppState>((set) => ({
-  selected: load(key("selected")),
+  // A team server sets this again once a project is open (setStorageScope).
+  ...startPage(false),
   environment: load(key("environment")),
   drafts: {},
   results: {},
@@ -96,7 +108,6 @@ export const useApp = create<AppState>((set) => ({
     set({ theme });
   },
 
-  unknownAddress: false,
   select: (path, opts = {}) => {
     save(key("selected"), path);
     set({ selected: path, unknownAddress: false });

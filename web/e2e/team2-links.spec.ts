@@ -43,7 +43,7 @@ test("team server: a link to someone else's project says so", async ({ browser, 
   const homeB = b.page.url();
 
   await b.page.goto(`${TEAM}/p/${projectA}/reports`);
-  await expect(b.page.getByText("You don't have access to this project")).toBeVisible();
+  await expect(b.page.getByText("This project doesn't exist, or you aren't a member")).toBeVisible();
   await b.page.getByRole("button", { name: "Open my projects" }).click();
   await expect(b.page).toHaveURL(homeB);
   await a.ctx.close();
@@ -68,5 +68,12 @@ test("team server: team pages keep their address, project pages get the project"
   // A project page linked without its project opens in the user's project.
   await page.goto(`${TEAM}/docs`);
   await expect(page).toHaveURL(`${TEAM}${project}/docs`);
+  await ctx.close();
+});
+
+test("team server: a malformed project address says the page doesn't exist", async ({ browser, request }) => {
+  const { ctx, page } = await signUp(browser, request, "mo");
+  await page.goto(`${TEAM}/p/%E0/reports`);
+  await expect(page.locator(".ant-result").getByText("This page doesn't exist", { exact: true })).toBeVisible();
   await ctx.close();
 });

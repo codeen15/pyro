@@ -143,3 +143,68 @@ test("sidebar rows are links: copy, open in a new tab, or click to open here", a
   await page.getByRole("tab", { name: "Load" }).click();
   await expect(page.locator(".rail").getByRole("link", { name: "Row link" })).toHaveAttribute("href", "/load-tests/row-link");
 });
+
+test("a typed address is tidied, so opening that page again adds no Back step", async ({ page }) => {
+  await page.goto("/reports/");
+  await expect(page.getByRole("heading", { name: "Reports" })).toBeVisible();
+  await expect(page).toHaveURL("http://127.0.0.1:7890/reports");
+  const before = await page.evaluate(() => history.length);
+  await topbar(page).getByRole("button", { name: "Reports", exact: true }).click();
+  expect(await page.evaluate(() => history.length)).toBe(before);
+});
+
+test("a link opens its page without first loading the remembered one", async ({ page, errors }) => {
+  await page.goto("/load-tests/gone"); // remembered: a load test that doesn't exist
+  await expect(page.getByText("This load test doesn't exist")).toBeVisible();
+  const seen = errors.length;
+  await page.goto("/reports");
+  await expect(page.getByRole("heading", { name: "Reports" })).toBeVisible();
+  expect(errors.length, "no request for the remembered page").toBe(seen);
+  errors.splice(0, errors.length, ...errors.filter((e) => !e.includes("404 (Not Found)")));
+});
+
+test("a history item shows the home address, and Back returns", async ({ page, request }) => {
+  // A request sent without saving it: its History item has no address of its own.
+  const sent = await request.post(`${API}/send`, { data: { request: { kind: "http", name: "Ad hoc", method: "GET", url: "http://127.0.0.1:7891/items?adhoc=1" } } });
+  expect(sent.status()).toBe(200);
+  await page.goto("/reports");
+  await expect(page.getByRole("heading", { name: "Reports" })).toBeVisible();
+  await page.getByRole("tab", { name: "History" }).click();
+  await page.locator(".hist-row", { hasText: "Ad hoc" }).first().click();
+  await expect(page).toHaveURL("http://127.0.0.1:7890/");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/reports$/);
+});
+
+test("Back closes an import result", async ({ page }) => {
+  await page.goto("/reports");
+  await expect(page.getByRole("heading", { name: "Reports" })).toBeVisible();
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(page).toHaveURL(/\/import$/);
+  await page.fill(".paste textarea", "curl 'http://127.0.0.1:7891/items?from=links'");
+  await page.getByRole("button", { name: "Import", exact: true }).last().click();
+  await expect(page.getByRole("heading", { name: /^(Added 1 request|Imported)/ })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/reports$/);
+  await expect(page.getByRole("heading", { name: "Reports" })).toBeVisible();
+});
+
+test("team pages don't exist in local Pyro", async ({ page }) => {
+  for (const path of ["/admin", "/account", "/projects", "/workspaces/w1"]) {
+    await page.goto(path);
+    await expect(page.locator(".ant-result").getByText("This page doesn't exist", { exact: true }), path).toBeVisible();
+  }
+});
+
+test("missing environments, settings and comparisons say so", async ({ page, errors }) => {
+  const cases: [string, string][] = [
+    ["/variables/env:gone", "This environment doesn't exist"],
+    ["/settings/gone", "This collection or folder doesn't exist"],
+    ["/compare/gone1/gone2", "This load run isn't available"],
+  ];
+  for (const [path, title] of cases) {
+    await page.goto(path);
+    await expect(page.locator(".ant-result").getByText(title, { exact: true }), path).toBeVisible();
+  }
+  errors.splice(0, errors.length, ...errors.filter((e) => !e.includes("404 (Not Found)")));
+});

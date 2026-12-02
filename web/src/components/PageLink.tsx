@@ -1,5 +1,5 @@
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
-import { openProject } from "../api";
+import { currentProject } from "../api";
 import { toPath } from "../routes";
 import { useApp } from "../store";
 
@@ -16,7 +16,7 @@ export function PageLink({ to, className, style, children }: { to: string; class
     select(to);
   };
   return (
-    <a href={toPath(to, openProject()) ?? undefined} className={className} style={style} aria-current={active ? "page" : undefined} onClick={onClick}>
+    <a href={toPath(to, currentProject()) ?? undefined} className={className} style={style} aria-current={active ? "page" : undefined} onClick={onClick}>
       {children}
     </a>
   );
