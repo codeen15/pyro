@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App as AntApp, Button, Checkbox, Input, Menu, Skeleton, Space, Tag, Tooltip } from "antd";
 import { Check, Download, Eye, EyeOff, Globe, Layers, Plus, RotateCcw, Save, Trash2, Upload } from "../icons";
-import { api, saveFile, type Environment, type Variable } from "../api";
+import { api, ApiError, saveFile, type Environment, type Variable } from "../api";
+import { NotFound } from "./NotFound";
 import { useApp } from "../store";
 import { useCanEdit } from "../team";
 import { ReadOnlyBadge } from "./RequestEditor";
@@ -143,6 +144,12 @@ function VariableEditor({ scope, name }: { scope: "globals" | "environment"; nam
     return (
       <section className="card vars-editor">
         <Skeleton active paragraph={{ rows: 4 }} />
+      </section>
+    );
+  if (file.error instanceof ApiError && file.error.status === 404)
+    return (
+      <section className="card vars-editor">
+        <NotFound bare title="This environment doesn't exist" back={{ label: "Globals", to: "vars:globals" }} />
       </section>
     );
   if (file.error)

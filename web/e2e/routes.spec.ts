@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { fromPath, toPath } from "../src/routes";
+import { fromPath, isTeamPage, toPath } from "../src/routes";
 
 // The address ⇄ open page mapping (web/src/routes.ts); no browser needed.
 
@@ -61,4 +61,16 @@ test("roots and unknown paths", () => {
   expect(fromPath("/p/p1/nonsense").known).toBe(false);
   expect(fromPath("/reports/")).toEqual(fromPath("/reports"));
   expect(fromPath("/requests/").known).toBe(false);
+});
+
+test("docs anchors use the address's #hash", () => {
+  expect(toPath("docs:load-testing#thresholds", null)).toBe("/docs/load-testing#thresholds");
+  expect(fromPath("/docs/load-testing#thresholds")).toEqual({ project: null, selected: "docs:load-testing#thresholds", known: true });
+  // Elsewhere a hash isn't part of the page.
+  expect(fromPath("/reports#x")).toEqual({ project: null, selected: "reports", known: true });
+});
+
+test("team pages are recognised", () => {
+  for (const s of ["admin", "account", "projects", "workspace:w1"]) expect(isTeamPage(s), s).toBe(true);
+  for (const s of ["reports", "docs", "load:x", "payments/orders"]) expect(isTeamPage(s), s).toBe(false);
 });

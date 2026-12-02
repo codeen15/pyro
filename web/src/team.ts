@@ -28,7 +28,11 @@ export function openProject(id: string) {
 /** The project id in the address bar (/p/<id>), if any. */
 export function projectFromURL(): string | null {
   const m = /^\/p\/([^/]+)/.exec(window.location.pathname);
-  return m ? decodeURIComponent(m[1]) : null;
+  try {
+    return m ? decodeURIComponent(m[1]) : null;
+  } catch {
+    return null; // malformed: the app shows "This page doesn't exist"
+  }
 }
 
 export function lastProject(): string | null {

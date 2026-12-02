@@ -3,10 +3,10 @@ import { Alert, App as AntApp, Button, Dropdown, Result, Select, Skeleton, Table
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, Briefcase, ChevronDown, CircleCheck, Cookie, FileInput, MoreVertical, Report, SlidersHorizontal, X } from "./icons";
 import logo from "./assets/pyro-logo.png";
-import { api, ApiError, decodeBody, handleConflicts, type ConflictChoice, type ImportReport, type PyroResponse } from "./api";
+import { api, ApiError, currentProject, decodeBody, handleConflicts, type ConflictChoice, type ImportReport, type PyroResponse } from "./api";
 import { subscribe } from "./events";
-import { fromPath } from "./routes";
-import { useApp, type Theme } from "./store";
+import { fromPath, isTeamPage } from "./routes";
+import { useApp, writeAddress, type Theme } from "./store";
 import { Sidebar, KindBadge } from "./components/Sidebar";
 import { RequestEditor } from "./components/RequestEditor";
 import { ResponseView, HeatLegend } from "./components/ResponseView";
@@ -102,16 +102,25 @@ function useAgentChanges() {
   );
 }
 
-/** Keeps the open page and the address bar in step (see routes.ts). */
+/** Keeps the open page and the address bar in step (see routes.ts). The
+ * store already opened the address's page on load (store.ts startPage). */
 function useAddressSync() {
   useEffect(() => {
     const apply = (initial: boolean) => {
       const { select, selected } = useApp.getState();
-      const addr = fromPath(window.location.pathname);
-      if (!addr.known) useApp.setState({ selected: null, unknownAddress: true });
-      else if (addr.selected !== null || !initial) select(addr.selected, { fromAddress: true });
+      // Back/Forward leaves an import or export result.
+      if (!initial) useApp.setState({ report: null });
+      const addr = fromPath(window.location.pathname + window.location.hash);
+      const teamPageHere = addr.selected !== null && isTeamPage(addr.selected) && currentProject() === null;
+      if (!addr.known || teamPageHere) useApp.setState({ selected: null, unknownAddress: true });
       // A bare / or /p/<project>: reopen the remembered page, at its address.
-      else select(selected, { replace: true });
+      else if (addr.selected === null && initial) select(selected, { replace: true });
+      else {
+        select(addr.selected, { fromAddress: true });
+        // Tidy a typed variant (/reports/, an unencoded name) into the
+        // address the app writes, so opening the page again adds no entry.
+        writeAddress(addr.selected, true);
+      }
     };
     apply(true);
     const onPop = () => apply(false);

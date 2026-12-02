@@ -911,7 +911,7 @@ export function setProject(id: string) {
 }
 
 /** The open team server project's id; null locally. */
-export const openProject = () => project;
+export const currentProject = () => project;
 
 /** The project API's base path (for the event socket and raw fetches). */
 export const apiBase = () => base;

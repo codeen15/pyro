@@ -80,16 +80,17 @@ address, or Ctrl-click (Cmd-click on a Mac) or middle-click to open it in a new 
 **Back** and **Forward** move between the pages you opened.
 
 - On a [team server](team-server.md) the address includes the project (`/p/<project>/reports`).
-  It works for members of that project; anyone else sees *You don't have access to this
-  project*. Team pages such as **Admin** and **Account** have no project in their address.
+  It works for members of that project; anyone else sees *This project doesn't exist, or you
+  aren't a member*. Team pages such as **Admin** and **Account** have no project in their address.
 - A link to something that was renamed or deleted shows a page saying it doesn't exist, with a
   way back.
 - A team server address can be bookmarked. Local `pyro serve` addresses work in the tab you
   opened from the link it printed, and in copies of that tab; a new tab or a bookmark needs that
   link's `?token=…` added (`/reports/<id>?token=…`), and it changes each time `pyro serve`
   starts. Local addresses only open on the computer running Pyro.
-- Items from **History** and import results have no address of their own: they only exist in
-  the tab that opened them.
+- A **History** item sent from a saved request opens that request, at its address. Other
+  History items and import results have no address of their own: the address bar shows the
+  start page while one is open, and **Back** leaves it.
 
 ## Your first request
 

@@ -11,7 +11,8 @@ import {
   TrendingUp,
   X,
 } from "../icons";
-import { api, type LoadResult, type LoadTick, type RequestStat } from "../api";
+import { api, ApiError, type LoadResult, type LoadTick, type RequestStat } from "../api";
+import { NotFound } from "./NotFound";
 import { formatMs, heatOf } from "../heat";
 import { useApp } from "../store";
 import { LineChart, clock, fmtValue, type Series } from "./LineChart";
@@ -43,6 +44,8 @@ export function CompareRunsPage({ a, b }: { a: string; b: string }) {
     queryKey: ["loadrun", b],
     queryFn: () => api.loadRun(b),
   });
+  const missing = [qa.error, qb.error].some((e) => e instanceof ApiError && e.status === 404);
+  if (missing) return <NotFound title="This load run isn't available" back={{ label: "Reports", to: "reports" }} />;
   if (qa.error || qb.error)
     return (
       <div className="page">
