@@ -1,0 +1,104 @@
+name: Check plugins
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # Pyro builds the archives. Pinned to a commit so a plugin check never changes under you.
+  # Switch to the first release tag that has `pyro plugin pack`, `sign` and `index --key`
+  # (Phase 19; this pin predates `--key` and `--revoked`), and keep this in step with publish.yml.
+  PYRO_VERSION: 91927998985eab53e78fed56037b3fb490ae970d
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          # The Go minor of Pyro's go.mod; keep it in step with publish.yml.
+          go-version: '1.27.x'
+          cache: false
+      - name: Install pyro
+        run: |
+          CGO_ENABLED=0 go install "github.com/codeen15/pyro/cmd/pyro@${PYRO_VERSION}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Find the plugins this pull request changes
+        id: changed
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          . scripts/lib.sh
+          # Read the diff into a file first: a failing git diff must fail this step.
+          git diff -z --name-only "origin/${BASE_REF}...HEAD" -- plugins > "$RUNNER_TEMP/changed.z"
+          names=()
+          bad=0
+          last=
+          while IFS= read -r -d '' path; do
+            rest=${path#plugins/}
+            case "$rest" in
+              */*) ;;    # a file inside a plugin folder
+              *) continue ;;   # plugins/README.md and the like
+            esac
+            name=${rest%%/*}
+            [ "$name" != "$last" ] || continue
+            last=$name
+            [ -d "plugins/$name" ] || continue   # the folder was removed
+            if ! valid_name "$name"; then
+              echo "::error::plugin folder names must match ^[a-z0-9][a-z0-9-]{0,62}\$ (lowercase letters, digits and hyphens)"
+              bad=1
+              continue
+            fi
+            names+=("$name")
+          done < "$RUNNER_TEMP/changed.z"
+          # Names are validated above, so a space-separated list is safe to pass on.
+          echo "plugins=${names[*]:-}" >> "$GITHUB_OUTPUT"
+          echo "Changed plugins: ${names[*]:-none}"
+          exit "$bad"
+      - name: Version was bumped
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PLUGINS: ${{ steps.changed.outputs.plugins }}
+        run: |
+          set -euo pipefail
+          . scripts/lib.sh
+          read -r -a names <<< "$PLUGINS"
+          failed=0
+          for name in "${names[@]}"; do
+            new=$(plugin_manifest_field "$name" version)
+            if git show "origin/${BASE_REF}:plugins/$name/pyro-plugin.yaml" > "$RUNNER_TEMP/old.yaml" 2>/dev/null; then
+              old=$(yaml_scalar "$RUNNER_TEMP/old.yaml" version)
+              if [ "$new" = "$old" ]; then
+                echo "::error::plugins/$name changed but its version is still $old; bump 'version' in pyro-plugin.yaml"
+                failed=1
+              elif [ "$(printf '%s\n%s\n' "$old" "$new" | sort -V | tail -n 1)" != "$new" ]; then
+                echo "::error::plugins/$name goes from $old to $new; a new version must be higher (Pyro asks before installing an older one)"
+                failed=1
+              fi
+            fi
+          done
+          exit "$failed"
+      - name: Revocations parse
+        run: |
+          set -euo pipefail
+          [ -f revoked.yaml ] || exit 0
+          empty=$(mktemp -d)
+          pyro plugin index "$empty" --revoked revoked.yaml
+      - name: Build, pack, install and test
+        # build.sh also fails when plugin.meta.yaml is missing or its author is invalid.
+        env:
+          PLUGINS: ${{ steps.changed.outputs.plugins }}
+        run: |
+          read -r -a names <<< "$PLUGINS"
+          if [ ${#names[@]} -eq 0 ]; then
+            echo "No plugin changed."
+            exit 0
+          fi
+          scripts/build.sh "$RUNNER_TEMP/dist" "${names[@]}"

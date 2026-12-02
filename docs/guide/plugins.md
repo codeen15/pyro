@@ -15,16 +15,104 @@ Plugin request types work everywhere HTTP does: the editor, collection runs and 
 
 In the **Plugins** sidebar tab press **Install plugin**. You can:
 - **choose a file:** a `.pyro-plugin` or `.zip` archive;
-- **search the plugin index**, when one is configured.
+- **install from the plugin catalogue**, when a catalogue source is configured: search it and
+  press **Install** on a plugin.
+
+### The catalogue and who signed a plugin
+
+The catalogue lists the plugins of every source you trust. Add a source by starting Pyro with
+`PYRO_PLUGIN_SOURCES`: a name, the URL of the source's `index.json` and its public key (the
+publisher gives you this line; `pyro plugin keygen` prints it for them):
+
+```sh
+PYRO_PLUGIN_SOURCES="Acme https://plugins.acme.internal/index.json RWQ...key" pyro serve
+```
+
+Separate several sources with `;`. `PYRO_PLUGIN_INDEX=<url>` adds one source without a key,
+named `Custom`. With more than one source, each catalogue entry says which one it is from. A
+source that can't be reached shows `<source> couldn't be loaded: <error>` above the list; the
+others still work.
+
+Each plugin, in the catalogue and on its page, carries a badge saying who vouches for it:
+
+| Badge | Means |
+|---|---|
+| **Approved by Pyro** | Signed with the key of Pyro's official catalogue (once the official catalogue is live; until then no plugin carries this badge) |
+| **Signed by \<source\>** | Signed with the key of that catalogue source (`Signed by Acme`) |
+| **Unsigned** | No source you trust signed this archive: a file or folder you installed yourself, or a plugin from a source without a key. It may be fine, but nothing vouches for who made it |
+
+Beside a signed badge is the plugin's **author** (for example `github:alice`), taken from the
+signature, so it can't be changed without breaking it. The title, description and repository
+link in the catalogue come from the index and aren't signed. An archive you upload that a source
+lists is recognised by its checksum and shows that source's badge; when a source couldn't be
+reached to check it, Pyro says so and installs it as Unsigned. A plugin whose signature doesn't
+verify is refused, never installed as Unsigned. The approval panel on a plugin's page repeats the
+badge (`Signer: Signed by Acme`), so you see who vouched for it before you approve.
+
+**Replacing a signed plugin.** Installing a version of a signed plugin that has a different
+signer, or none, asks first: **Replace redis-js?** *The installed version is Signed by Acme. This
+one is Unsigned. You'll need to approve it again.* Press **Replace** to install it, or **Cancel** to keep
+the one you have. A plugin whose signer changes always needs approving again.
+
+**Installing an older version.** Replacing a plugin with an older version than the one installed
+asks first too: **Install an older redis-js?** *Version 0.2.0 is installed. This is 0.1.0, which
+is older.* Older versions can bring back problems that were fixed, so only go back on purpose.
 
 From the command line:
 
 ```sh
 pyro plugin install tcp-0.1.0.pyro-plugin
 pyro plugin install ./plugins/examples/tcp        # a plugin folder
-pyro plugin install tcp                            # from the index ($PYRO_PLUGIN_INDEX)
+pyro plugin install tcp                            # from the catalogue (PYRO_PLUGIN_SOURCES, PYRO_PLUGIN_INDEX)
 pyro plugin list
 ```
+
+On the command line, `--force` confirms a signer change or an older version.
+
+### Updates
+
+Pyro checks the plugins you installed from the catalogue against the source each came from:
+when `pyro serve` (or the team server, or an agent) starts, then every 6 hours. A plugin with a
+newer version shows an arrow in the Plugins list, and its page says **Version 0.2.0 is available
+from Acme**. Press **Update** to install it from the same source, so the signer stays the same.
+If the new version asks for different permissions, you approve it again. **Check for updates**
+at the top of the Plugins list checks now.
+
+Plugins installed from a folder, or from a file no source lists, aren't checked.
+
+```sh
+pyro plugin outdated              # what has a newer version (or was revoked)
+pyro plugin update                # update everything that has one
+pyro plugin update tcp --yes      # one plugin, approving changed permissions
+```
+
+### Revoked plugins
+
+A source can **revoke** a version it published, for example when it turns out to leak data. A
+revoked version disappears from the catalogue and can't be installed. If you already have it,
+the next check marks it **Revoked**, its page shows the source's reason, and it stops running:
+requests that use it fail with `plugin <name> <version>: plugin version was revoked by its
+source (revoked by <source>: <reason>); update or remove it`. Update it, or remove it. If the
+source withdraws the revocation, the plugin runs again after the next check.
+
+### Only signed plugins
+
+Whoever runs Pyro can allow only signed plugins by starting it with
+`PYRO_PLUGIN_REQUIRE_SIGNED=1`. Then a plugin installs only when a configured source's key
+verifies its signature: folders, unsigned archives and entries from sources without a key are
+refused (`unsigned plugins are blocked by policy`). Unsigned plugins that were installed before
+stay listed as **Blocked: unsigned** and don't run. The Install page says when the policy is on.
+Set it on every process that shares the plugins folder (the CLI, `pyro serve`, the team server
+and agents). `pyro plugin dev` and `pyro plugin test` on a folder don't work under it.
+
+### Stale or replayed catalogues
+
+A source can sign its whole index as well as each plugin (see
+[Command line](cli.md#signing-and-publishing-a-catalogue)). Once Pyro has seen a signed index from
+a source, it refuses one that is older than that (someone serving an old copy, to keep a
+revoked or outdated version installable) or one past its expiry date, and shows the source as
+`couldn't be loaded` until it serves a current one. It also refuses that source's index without
+a signature from then on. A source that has never signed its index works as before.
 
 A running `pyro serve` picks up plugin changes made by the CLI within about a second, and the
 Plugins tab refreshes on its own.
@@ -118,6 +206,19 @@ pyro plugin pack .        # writes redis-0.1.0.pyro-plugin and prints its sha256
 Share the `.pyro-plugin` file; others install it with `pyro plugin install` or the Plugins tab
 and approve its permissions. Before you share it, narrow the manifest's `network` list to the
 addresses the plugin really needs.
+
+To let people see who published it, sign the archive and list it in a catalogue you host:
+`pyro plugin keygen`, `pyro plugin sign` and `pyro plugin index` (with `--key`, the index is
+signed too; re-sign it before it expires; see
+[Command line](cli.md#signing-and-publishing-a-catalogue) and
+[the reference](../plugins.md#signing-and-running-your-own-catalogue)).
+
+Pyro's official plugin catalogue isn't live yet. Once it is, a plugin listed there shows as
+**Approved by Pyro**, and you'll be able to submit yours with a pull request on its repository:
+add a `plugins/<name>/` folder with your manifest, source and a `plugin.meta.yaml` saying
+`author: github:<your-handle>`, and raise `version` for every later change. Its checks will build and install the plugin, and a maintainer
+will review the source and the permissions it asks for (see
+[the reference](../plugins.md#publishing-to-the-official-catalogue)).
 
 A Go processor, for example:
 

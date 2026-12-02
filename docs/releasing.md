@@ -41,3 +41,14 @@ git push origin plugins/sdk/go/v0.1.0
 `pyro plugin new` writes `require github.com/codeen15/pyro/plugins/sdk/go <version>` using
 `sdkVersion` in `cmd/pyro/plugin.go`; bump it when you tag a new SDK version. Plugin authors
 then fetch it with `go mod tidy` (the repository must be public for the Go module proxy).
+
+### The official plugin catalogue
+
+Pyro lists plugins from the official catalogue (`codeen15/pyro-plugins`, set up from
+`deploy/plugin-registry/`; see `docs/plugins.md`) only when `officialIndexURL` and
+`officialKeys` in `pkg/engine/plugin/source.go` are set; they ship empty. Once the repository's
+**Publish catalogue** workflow has run, set `officialIndexURL` to the Pages `index.json` URL
+(`https://codeen15.github.io/pyro-plugins/index.json`) and `officialKeys` to the public key
+`pyro plugin keygen` printed (several keys, space-separated, while rotating), commit, and tag a
+release as above. The release the official source first appears in is also the one to switch
+`PYRO_VERSION` to in the repository's two workflows.

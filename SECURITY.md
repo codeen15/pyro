@@ -92,8 +92,66 @@ generate a lot of traffic. Its defences, by boundary:
 - A plugin is unusable until you approve its capabilities; a new version asking for more
   needs approval again. Calls are time-limited; a crash or timeout discards the instance.
 - Index downloads must use https (plain http only for localhost), and every archive must
-  match its sha256 in the index. Signed index entries are planned.
+  match its sha256 in the index.
 - Approving `network: ["*:*"]` lets a plugin connect anywhere; approve only plugins you trust.
+- Catalogue plugins are signed per plugin with minisign (Ed25519) by the source's key. A valid
+  signature proves the holder of the source's key approved exactly these bytes, with this name,
+  version and author. It does not cover the index's title, description, kinds or repository
+  (unsigned metadata), and it does not vouch for the code beyond whatever review that source's
+  maintainers did before signing.
+- Unsigned plugins (local folders, sources with no key, archives not recognised from a source)
+  are labelled as such and still need capability approval like any other.
+- A signature that fails to verify is refused, never installed as unsigned. Listing checks the
+  signed note: an entry that fails it is left out of the listing (and the source reported).
+  Install checks the archive's signature again, and a bad archive signature fails the install,
+  so a tampered index or download fails.
+- An upload made while a keyed source can't be reached can't be matched to that source, so it
+  installs as Unsigned and the response names the source (`unchecked`); install it from the
+  catalogue once the source is back to record its signer. On the CLI, an `<archive>.minisig`
+  whose key no configured source has is not checked (with a warning) and the archive installs
+  as Unsigned unless a source lists it; a `--sig` file must verify.
+- Replacing a plugin whose signature was verified with one from a different signer, or with an
+  unsigned one, asks for confirmation (API: `409 signer_changed`) and then needs capability
+  approval again, even when the permissions are the same. Any signer change resets approval,
+  including Unsigned to signed (which needs no confirmation).
+- The recorded signer is the source's name from the configuration, not something in the key or
+  the archive. Keep the same sources configuration (names and keys) for every process that
+  shares a plugins folder (the CLI, `pyro serve`, the team server, agents), or the same plugin
+  shows a different signer, or none, depending on who installed it.
+- The official source is built in but stays inert until its URL and keys are filled in (a
+  release build with an invalid URL or key fails at startup rather than dropping it); other
+  sources come from `PYRO_PLUGIN_SOURCES`, `PYRO_PLUGIN_OFFICIAL` and `PYRO_PLUGIN_INDEX`
+  (the environment, so only whoever runs the server adds one). An install with no source named
+  fails closed if a higher-priority source can't be reached, rather than falling through.
+- A keyed source can sign its whole index (`index.json.minisig`, trusted comment
+  `pyro-index signed=… expires=…`). Once a plugins folder has accepted a signed index from a
+  source (recorded per source name and index URL in `sources.json`), that source's index must
+  stay signed, unexpired and no older than the newest one accepted, or the source is reported
+  unreadable. This stops a mirror or an attacker on the hosting from replaying an old snapshot
+  (to keep a revoked or vulnerable version installable) or freezing the catalogue, for as long
+  as the record lasts; a new machine accepts any unexpired signed index, so the expiry (30 days
+  in the registry template) bounds how stale it can be. A keyed source that has never signed
+  its index is read as before.
+- Revocations: a signed index's `revoked` list withdraws versions. They are not listed or
+  installable, and an installed copy from that source stops running (`revoked` in
+  `state.json`) after the next check (start and every 6 hours in `serve`, the team server and
+  agents; on demand in the CLI and UI). A keyed source's revocations count only from a signed
+  index, so someone who can change the index without the key can't switch plugins off. The
+  same unsigned archive installed from a file, with no source recorded, isn't covered.
+- Replacing a plugin with an older version needs confirmation (`409 downgrade`, `--force`).
+- `PYRO_PLUGIN_REQUIRE_SIGNED` makes a process install and run only plugins a configured
+  source's key verified. It is set by whoever runs the process, like the sources, and must be
+  set on every process sharing a plugins folder.
+- Known limits: whoever controls a higher-priority index, without its key, can drop an entry
+  (or, for a source that doesn't sign its index, serve an older entry) so an install with no
+  source named falls through to a lower-priority source or an older version; name the source
+  (`--source`, or the source in the UI) to avoid that. Revocation and freshness are only as
+  timely as the last successful check; a machine that can't reach the source keeps running
+  what it has.
+- Registry maintainers (`deploy/plugin-registry`): the signing key lives in a `plugin-signing`
+  environment limited to `main`, and only the publish workflow's `sign` job uses it. That job
+  signs the archives the `build` job hands over as an artifact and never runs plugin code; the
+  build job and pull request jobs build and test plugins without any secrets.
 
 **Distributed agents (`pyro agent`)**
 - Require a bearer token (random if not given) and run one test at a time.

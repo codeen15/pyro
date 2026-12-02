@@ -24,6 +24,7 @@ import (
 	"github.com/codeen15/pyro/pkg/engine"
 	"github.com/codeen15/pyro/pkg/engine/agent"
 	"github.com/codeen15/pyro/pkg/engine/model"
+	"github.com/codeen15/pyro/pkg/engine/plugin"
 )
 
 // TokenHeader carries the per-launch session token. The UI receives the token
@@ -35,8 +36,12 @@ type Config struct {
 	Engine    *engine.Engine
 	// History is optional; when nil, sends aren't recorded.
 	History *history.Store
-	// PluginIndex is the plugin catalogue URL ($PYRO_PLUGIN_INDEX), if any.
-	PluginIndex string
+	// PluginSources are the plugin catalogue sources, in priority order
+	// (plugin.SourcesFromEnv); none means no catalogue.
+	PluginSources []plugin.Source
+	// PluginUpdates checks installed plugins against their sources in the
+	// background (nil: no checks; GET /plugins/updates checks on demand).
+	PluginUpdates *plugin.UpdateChecker
 	// Agents are load agents (host:port) for distributed load tests, with
 	// the token they require.
 	Agents        []string
@@ -250,6 +255,7 @@ func (s *Server) routes(r chi.Router) {
 		r.Get("/plugins", s.listPlugins)
 		r.Post("/plugins", s.installPlugin)
 		r.Get("/plugins/index", s.searchPluginIndex)
+		r.Get("/plugins/updates", s.checkPluginUpdates)
 		r.Post("/plugins/index/install", s.installFromIndex)
 		r.Post("/plugins/{name}/approve", s.approvePlugin)
 		r.Post("/plugins/{name}/enabled", s.enablePlugin)
@@ -489,6 +495,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// writeErrorBody is writeError with extra fields (a machine-readable code and
+// whatever the client needs to act on it).
+func writeErrorBody(w http.ResponseWriter, status int, body map[string]any) {
+	writeJSON(w, status, body)
 }
 
 // SPA serves static files and falls back to index.html for client-side

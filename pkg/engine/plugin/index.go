@@ -22,6 +22,9 @@ import (
 // Archive URLs may be relative to the index URL.
 type Index struct {
 	Plugins []IndexEntry `json:"plugins"`
+	// Revoked lists versions the source withdraws. Only a signed index's
+	// revocations are honoured for a keyed source.
+	Revoked []Revocation `json:"revoked,omitempty"`
 	base    *url.URL
 }
 
@@ -33,26 +36,38 @@ type IndexEntry struct {
 	Kinds       []string `json:"kinds,omitempty"`
 	URL         string   `json:"url"`
 	SHA256      string   `json:"sha256"`
+	// Author is who the entry says published it. For a keyed source it must
+	// match the signed note; what is displayed comes from the note.
+	Author     string `json:"author,omitempty"`
+	Repository string `json:"repository,omitempty"` // the plugin's source code
+	Signature  string `json:"signature,omitempty"`  // the archive's .minisig text
 }
 
 const maxArchive = 256 << 20
 
 // FetchIndex downloads and parses an index.
 func FetchIndex(ctx context.Context, indexURL string) (*Index, error) {
+	idx, _, err := fetchIndex(ctx, indexURL)
+	return idx, err
+}
+
+// fetchIndex is FetchIndex that also returns the bytes it parsed, for
+// checking the index signature.
+func fetchIndex(ctx context.Context, indexURL string) (*Index, []byte, error) {
 	base, err := url.Parse(indexURL)
 	if err != nil || !secureURL(base) {
-		return nil, fmt.Errorf("plugin index URL %q must use https (plain http only for localhost)", indexURL)
+		return nil, nil, fmt.Errorf("plugin index URL %q must use https (plain http only for localhost)", indexURL)
 	}
 	body, err := get(ctx, base.String(), 8<<20)
 	if err != nil {
-		return nil, fmt.Errorf("fetching plugin index: %w", err)
+		return nil, nil, fmt.Errorf("fetching plugin index: %w", err)
 	}
 	var idx Index
 	if err := json.Unmarshal(body, &idx); err != nil {
-		return nil, fmt.Errorf("plugin index is not valid JSON: %w", err)
+		return nil, nil, fmt.Errorf("plugin index is not valid JSON: %w", err)
 	}
 	idx.base = base
-	return &idx, nil
+	return &idx, body, nil
 }
 
 // Find returns the newest entry for name, or the exact version when given.
@@ -115,6 +130,16 @@ func (i *Index) Download(ctx context.Context, e IndexEntry) ([]byte, error) {
 }
 
 func get(ctx context.Context, u string, limit int64) ([]byte, error) {
+	b, err := fetch(ctx, u, limit, false)
+	return b, err
+}
+
+// getOptional is get where 404 means "not there": nil and no error.
+func getOptional(ctx context.Context, u string, limit int64) ([]byte, error) {
+	return fetch(ctx, u, limit, true)
+}
+
+func fetch(ctx context.Context, u string, limit int64, optional bool) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
@@ -124,6 +149,9 @@ func get(ctx context.Context, u string, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	defer res.Body.Close()
+	if optional && res.StatusCode == http.StatusNotFound {
+		return nil, nil
+	}
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%s answered %s", u, res.Status)
 	}

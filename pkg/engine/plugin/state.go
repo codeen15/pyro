@@ -36,6 +36,17 @@ type pluginState struct {
 	// written before limits were approved) means the old default, 128.
 	ApprovedMemoryMB int               `json:"approvedMemoryMB,omitempty"`
 	Config           map[string]string `json:"config,omitempty"`
+	// Provenance is who signed the installed version (nil = unsigned).
+	Provenance *Provenance `json:"provenance,omitempty"`
+	// Revoked: the source withdrew Revoked.Version (the installed one, when
+	// it was recorded). Cleared by an install.
+	Revoked *revokedMark `json:"revoked,omitempty"`
+}
+
+type revokedMark struct {
+	Source  string `json:"source"`
+	Version string `json:"version"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 // approvedMem returns the memory limit ps covers.

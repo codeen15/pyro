@@ -1,0 +1,9 @@
+# Versions withdrawn from the catalogue. Each entry: name, version (leave it out to withdraw
+# every version) and a short reason users will see. A revoked version is dropped from the
+# index, can't be installed, and stops running wherever it is installed (Pyro checks its
+# sources at start and every 6 hours). Maintainers only; see README.md.
+#
+# - name: example
+#   version: 0.1.0
+#   reason: sends the auth header to the wrong host
+[]

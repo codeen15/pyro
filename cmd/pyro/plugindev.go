@@ -168,7 +168,7 @@ func runDevCycle(dir string, m *plugin.Manager, out io.Writer) error {
 	}
 
 	prev, prevErr := m.Get(man.Name)
-	info, err := m.InstallDir(dir, true)
+	info, err := m.InstallDirWith(dir, plugin.InstallOptions{Approve: true, Replace: true})
 	if err != nil {
 		fmt.Fprintf(out, "✗ install failed: %v\n", err)
 		return err

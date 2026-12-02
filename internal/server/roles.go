@@ -112,6 +112,7 @@ var routeRoles = map[string]Role{
 	"GET /api/v1/plugins":                    RoleViewer,
 	"POST /api/v1/plugins":                   RoleAdmin,
 	"GET /api/v1/plugins/index":              RoleAdmin,
+	"GET /api/v1/plugins/updates":            RoleAdmin,
 	"POST /api/v1/plugins/index/install":     RoleAdmin,
 	"POST /api/v1/plugins/{name}/approve":    RoleAdmin,
 	"POST /api/v1/plugins/{name}/enabled":    RoleAdmin,

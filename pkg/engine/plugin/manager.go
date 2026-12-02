@@ -31,6 +31,11 @@ var (
 	// ErrReloaded: the plugin was replaced or removed between looking it
 	// up and calling it. Execute, Sign and Process retry once on it.
 	ErrReloaded = errors.New("plugin was reloaded")
+	// ErrRevoked: the source the plugin came from has withdrawn this version.
+	ErrRevoked = errors.New("plugin version was revoked by its source")
+	// ErrUnsignedBlocked: the policy (PYRO_PLUGIN_REQUIRE_SIGNED) allows only
+	// plugins with a verified signature.
+	ErrUnsignedBlocked = errors.New("unsigned plugins are blocked by policy (PYRO_PLUGIN_REQUIRE_SIGNED)")
 )
 
 // reloaded is ErrReloaded with the plugin's name.
@@ -55,6 +60,15 @@ type Info struct {
 	Config map[string]string `json:"settings,omitempty"`
 	Ready  bool              `json:"ready"`
 	Error  string            `json:"error,omitempty"`
+	// Provenance says where the plugin came from and who signed it (zero
+	// for plugins installed from a folder or file).
+	Provenance Provenance `json:"provenance"`
+	// Revoked is set when the plugin's source has withdrawn this version;
+	// the plugin does not run until it is updated or removed.
+	Revoked *Revocation `json:"revoked,omitempty"`
+	// Blocked: the plugin is unsigned and the policy allows only signed
+	// plugins, so it does not run.
+	Blocked bool `json:"blocked,omitempty"`
 }
 
 type loaded struct {
@@ -82,6 +96,8 @@ type Manager struct {
 	// precompile: Precompile ran; Reload precompiles the JS runtime for
 	// JS plugins it finds.
 	precompile bool
+	// requireSigned: only plugins with a verified signature install and run.
+	requireSigned bool
 
 	subMu   sync.Mutex
 	subs    map[int]func()
@@ -115,6 +131,32 @@ func OpenWithCache(dir, cacheDir string) (*Manager, error) {
 
 func (m *Manager) Dir() string { return m.dir }
 
+// SetRequireSigned turns the signed-only policy on or off: when on, only
+// plugins whose signature was verified against a configured source install
+// and run; others stay listed but blocked.
+func (m *Manager) SetRequireSigned(on bool) {
+	m.mu.Lock()
+	m.requireSigned = on
+	m.mu.Unlock()
+	m.notify()
+}
+
+// RequireSigned reports whether the signed-only policy is on.
+func (m *Manager) RequireSigned() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.requireSigned
+}
+
+// RequireSignedFromEnv reads PYRO_PLUGIN_REQUIRE_SIGNED (1, true, yes or on).
+func RequireSignedFromEnv(getenv func(string) string) bool {
+	switch strings.ToLower(strings.TrimSpace(getenv("PYRO_PLUGIN_REQUIRE_SIGNED"))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
 func (m *Manager) info(l *loaded) Info {
 	ps := m.st.Plugins[l.man.Name]
 	in := Info{Manifest: *l.man}
@@ -122,11 +164,18 @@ func (m *Manager) info(l *loaded) Info {
 		in.Enabled = ps.Enabled
 		in.Approved = ps.Approved != nil && ps.Approved.Equal(l.man.Capabilities) && ps.approvedMem() == l.man.Limits.MemoryMB
 		in.Config = ps.Config
+		if ps.Provenance != nil {
+			in.Provenance = *ps.Provenance
+		}
+		if r := ps.Revoked; r != nil && r.Version == l.man.Version {
+			in.Revoked = &Revocation{Name: l.man.Name, Version: r.Version, Reason: r.Reason}
+		}
 	}
+	in.Blocked = m.requireSigned && !in.Provenance.Verified
 	if l.err != nil {
 		in.Error = l.err.Error()
 	}
-	in.Ready = in.Enabled && in.Approved && l.err == nil
+	in.Ready = in.Enabled && in.Approved && l.err == nil && in.Revoked == nil && !in.Blocked
 	return in
 }
 
@@ -153,10 +202,60 @@ func (m *Manager) Get(name string) (Info, error) {
 	return m.info(l), nil
 }
 
+// InstallOptions tune an install.
+type InstallOptions struct {
+	// Approve approves the plugin's capabilities and memory limit.
+	Approve bool
+	// Provenance records where the archive came from and who signed it
+	// (zero = unsigned).
+	Provenance Provenance
+	// Expect, when set, is the name and version the archive's signature
+	// vouches for; an archive whose manifest says otherwise is refused.
+	Expect *Note
+	// Replace confirms an install that changes the signer of a plugin whose
+	// installed copy was verified (see SignerChangedError).
+	Replace bool
+	// Downgrade confirms an install of an older version than the one
+	// installed (see DowngradeError).
+	Downgrade bool
+}
+
+// DowngradeError: the install would replace a plugin with an older version.
+type DowngradeError struct{ Name, From, To string }
+
+func (e *DowngradeError) Error() string {
+	return fmt.Sprintf("%s %s is installed; %s is older", e.Name, e.From, e.To)
+}
+
+// SignerChangedError: the install would replace a verified plugin with one
+// signed by someone else (or by no one). From and To are display labels.
+type SignerChangedError struct{ Name, From, To string }
+
+func (e *SignerChangedError) Error() string {
+	return fmt.Sprintf("%s is installed %s; this one is %s", e.Name, e.From, e.To)
+}
+
+// SignerLabel is how p is shown to users: "Approved by Pyro", "Signed by
+// <signer>" or "Unsigned".
+func SignerLabel(p Provenance) string {
+	switch {
+	case p.Verified && p.Signer == "Pyro":
+		return "Approved by Pyro"
+	case p.Verified:
+		return "Signed by " + p.Signer
+	}
+	return "Unsigned"
+}
+
 // InstallDir installs (or upgrades) a plugin from a directory holding its
 // manifest and module. It is enabled but not usable until approved, unless
 // approve is true or the capabilities are unchanged from an earlier approval.
 func (m *Manager) InstallDir(src string, approve bool) (Info, error) {
+	return m.InstallDirWith(src, InstallOptions{Approve: approve})
+}
+
+// InstallDirWith is InstallDir with options.
+func (m *Manager) InstallDirWith(src string, o InstallOptions) (Info, error) {
 	data, err := os.ReadFile(filepath.Join(src, ManifestFile))
 	if err != nil {
 		return Info{}, fmt.Errorf("%s: %w", ManifestFile, err)
@@ -169,41 +268,18 @@ func (m *Manager) InstallDir(src string, approve bool) (Info, error) {
 	if err != nil {
 		return Info{}, fmt.Errorf("module %s: %w", man.Module, err)
 	}
-	return m.install(man, data, module, approve)
+	return m.install(man, data, module, o)
 }
 
 // InstallArchive installs a plugin from a zip archive (.zip or
 // .pyro-plugin) containing pyro-plugin.yaml and the module.
 func (m *Manager) InstallArchive(archive []byte, approve bool) (Info, error) {
-	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
-	if err != nil {
-		return Info{}, fmt.Errorf("not a plugin archive (zip): %w", err)
-	}
-	files := map[string][]byte{}
-	for _, f := range zr.File {
-		name := filepath.Base(f.Name) // archives may wrap files in a folder
-		if f.FileInfo().IsDir() || (name != ManifestFile && !strings.HasSuffix(name, ".wasm") && !strings.HasSuffix(name, ".js")) {
-			continue
-		}
-		if f.UncompressedSize64 > 256<<20 {
-			return Info{}, fmt.Errorf("%s is larger than 256 MB", name)
-		}
-		rc, err := f.Open()
-		if err != nil {
-			return Info{}, err
-		}
-		b, err := io.ReadAll(io.LimitReader(rc, 256<<20))
-		rc.Close()
-		if err != nil {
-			return Info{}, err
-		}
-		files[name] = b
-	}
-	data, ok := files[ManifestFile]
-	if !ok {
-		return Info{}, fmt.Errorf("archive has no %s", ManifestFile)
-	}
-	man, err := ParseManifest(data)
+	return m.InstallArchiveWith(archive, InstallOptions{Approve: approve})
+}
+
+// InstallArchiveWith is InstallArchive with options.
+func (m *Manager) InstallArchiveWith(archive []byte, o InstallOptions) (Info, error) {
+	data, man, files, err := readArchive(archive)
 	if err != nil {
 		return Info{}, err
 	}
@@ -211,10 +287,57 @@ func (m *Manager) InstallArchive(archive []byte, approve bool) (Info, error) {
 	if !ok {
 		return Info{}, fmt.Errorf("archive has no %s", man.Module)
 	}
-	return m.install(man, data, module, approve)
+	return m.install(man, data, module, o)
 }
 
-func (m *Manager) install(man *Manifest, manifest, module []byte, approve bool) (Info, error) {
+// ArchiveManifest reads the manifest out of a plugin archive.
+func ArchiveManifest(archive []byte) (*Manifest, error) {
+	_, man, _, err := readArchive(archive)
+	return man, err
+}
+
+// readArchive unpacks a plugin archive: the raw manifest, the parsed
+// manifest, and the manifest and module files by base name.
+func readArchive(archive []byte) (manifest []byte, man *Manifest, files map[string][]byte, err error) {
+	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("not a plugin archive (zip): %w", err)
+	}
+	files = map[string][]byte{}
+	for _, f := range zr.File {
+		name := filepath.Base(f.Name) // archives may wrap files in a folder
+		if f.FileInfo().IsDir() || (name != ManifestFile && !strings.HasSuffix(name, ".wasm") && !strings.HasSuffix(name, ".js")) {
+			continue
+		}
+		if f.UncompressedSize64 > 256<<20 {
+			return nil, nil, nil, fmt.Errorf("%s is larger than 256 MB", name)
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		b, err := io.ReadAll(io.LimitReader(rc, 256<<20))
+		rc.Close()
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		files[name] = b
+	}
+	manifest, ok := files[ManifestFile]
+	if !ok {
+		return nil, nil, nil, fmt.Errorf("archive has no %s", ManifestFile)
+	}
+	man, err = ParseManifest(manifest)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return manifest, man, files, nil
+}
+
+func (m *Manager) install(man *Manifest, manifest, module []byte, o InstallOptions) (Info, error) {
+	if o.Expect != nil && (o.Expect.Name != man.Name || o.Expect.Version != man.Version) {
+		return Info{}, fmt.Errorf("archive is %s %s, but its signature is for %s %s", man.Name, man.Version, o.Expect.Name, o.Expect.Version)
+	}
 	if man.IsJS() {
 		if err := checkScript(man.Module, module); err != nil {
 			return Info{}, err
@@ -240,7 +363,7 @@ func (m *Manager) install(man *Manifest, manifest, module []byte, approve bool) 
 	}
 
 	m.mu.Lock()
-	info, err := m.replace(man, tmp, dest, approve)
+	info, err := m.replace(man, tmp, dest, o)
 	m.mu.Unlock()
 	if info.Name != "" {
 		m.notify()
@@ -250,7 +373,20 @@ func (m *Manager) install(man *Manifest, manifest, module []byte, approve bool) 
 
 // replace moves an unpacked plugin into place and records it. The caller
 // holds m.mu. Info is empty when nothing changed on disk.
-func (m *Manager) replace(man *Manifest, tmp, dest string, approve bool) (Info, error) {
+func (m *Manager) replace(man *Manifest, tmp, dest string, o InstallOptions) (Info, error) {
+	if m.requireSigned && !o.Provenance.Verified {
+		return Info{}, fmt.Errorf("%s: %w", man.Name, ErrUnsignedBlocked)
+	}
+	// An older version, or a verified plugin swapped for another signer,
+	// needs the caller's say-so; checked before anything on disk changes.
+	if old := m.byNm[man.Name]; old != nil && versionLess(man.Version, old.man.Version) && !o.Downgrade {
+		return Info{}, &DowngradeError{Name: man.Name, From: old.man.Version, To: man.Version}
+	}
+	if ps := m.st.Plugins[man.Name]; ps != nil && ps.Provenance != nil {
+		if p := *ps.Provenance; p.Verified && p.Signer != o.Provenance.Signer && !o.Replace {
+			return Info{}, &SignerChangedError{Name: man.Name, From: SignerLabel(p), To: SignerLabel(o.Provenance)}
+		}
+	}
 	old := m.byNm[man.Name]
 	if old != nil && old.pool != nil {
 		old.pool.retire() // calls in flight finish on the old code
@@ -274,7 +410,22 @@ func (m *Manager) replace(man *Manifest, tmp, dest string, approve bool) (Info, 
 			ps = &pluginState{Enabled: true}
 			st.Plugins[man.Name] = ps
 		}
-		if approve {
+		// Approval belongs to whoever signed what was approved: any change
+		// of signer (an unsigned plugin has signer "") resets it.
+		oldSigner := ""
+		if ps.Provenance != nil {
+			oldSigner = ps.Provenance.Signer
+		}
+		if oldSigner != o.Provenance.Signer {
+			ps.Approved, ps.ApprovedMemoryMB = nil, 0
+		}
+		ps.Provenance = nil
+		ps.Revoked = nil
+		if o.Provenance != (Provenance{}) {
+			prov := o.Provenance
+			ps.Provenance = &prov
+		}
+		if o.Approve {
 			caps := man.Capabilities
 			ps.Approved = &caps
 			ps.ApprovedMemoryMB = man.Limits.MemoryMB
@@ -485,6 +636,10 @@ func (m *Manager) find(ctx context.Context, kind, id string) (*loaded, *pluginSt
 		return nil, nil, fmt.Errorf("plugin %s is broken: %v", hit.man.Name, hit.err)
 	case !info.Enabled:
 		return nil, nil, fmt.Errorf("plugin %s: %w", hit.man.Name, ErrDisabled)
+	case info.Blocked:
+		return nil, nil, fmt.Errorf("plugin %s: %w", hit.man.Name, ErrUnsignedBlocked)
+	case info.Revoked != nil:
+		return nil, nil, fmt.Errorf("plugin %s %s: %w (%s); update or remove it", hit.man.Name, hit.man.Version, ErrRevoked, revokedText(info))
 	case !info.Approved:
 		return nil, nil, fmt.Errorf("plugin %s: %w (review its capabilities in Plugins)", hit.man.Name, ErrNotApproved)
 	}

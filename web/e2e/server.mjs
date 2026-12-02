@@ -1,15 +1,16 @@
 // Starts everything the end-to-end tests need and stays up until killed:
 // a mock API on :7891, `pyro serve` on :7890 with a fresh workspace (its own
 // HOME, so history is isolated; the plugins folder is a fixed temp path shared
-// with the specs, see plugins-dir.mjs), and a team server on :7892
+// with the specs, see plugins-dir.mjs; and a signed plugin catalogue named
+// Acme, served on a free loopback port), and a team server on :7892
 // with an empty data directory. Playwright runs this as its webServer.
-import { spawn } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { pluginsDir } from "./plugins-dir.mjs";
+import { catalogDir, pluginsDir } from "./plugins-dir.mjs";
 
 const TARGET = 7891;
 const PYRO = 7890;
@@ -158,8 +159,49 @@ const plugins = pluginsDir;
 rmSync(plugins, { recursive: true, force: true });
 
 const bin = resolve(process.env.PYRO_BIN ?? "../bin/pyro");
+
+// A signed catalogue: redis-js packed, signed by github:e2e with a fresh key
+// and indexed. Any failing step stops the run (execFileSync throws).
+const catalog = catalogDir;
+rmSync(catalog, { recursive: true, force: true });
+mkdirSync(catalog);
+const cli = (...args) => {
+  try {
+    execFileSync(bin, ["plugin", ...args], { env: { ...process.env, PYRO_SIGNING_PASSWORD: "e2e" }, stdio: "pipe" });
+  } catch (e) {
+    console.error(`e2e catalogue: pyro plugin ${args.join(" ")} failed:\n${e.stderr ?? e.message}`);
+    process.exit(1);
+  }
+};
+const archive = join(catalog, "redis-js-0.1.0.pyro-plugin");
+cli("keygen", "--out", join(catalog, "acme"));
+cli("pack", new URL("../../plugins/examples/redis-js", import.meta.url).pathname, "-o", archive);
+cli("sign", archive, "--key", join(catalog, "acme.key"), "--author", "github:e2e");
+cli("index", catalog);
+// The .pub file is a comment line, then the bare key.
+const pub = readFileSync(join(catalog, "acme.pub"), "utf8").split("\n")[1].trim();
+if (!pub) {
+  console.error("e2e catalogue: no public key in acme.pub");
+  process.exit(1);
+}
+const catalogServer = createServer((req, res) => {
+  const file = new URL(req.url, "http://x").pathname.slice(1);
+  if (!/^[\w.-]+$/.test(file) || file.endsWith(".key")) {
+    res.statusCode = 404;
+    return res.end();
+  }
+  try {
+    res.end(readFileSync(join(catalog, file)));
+  } catch {
+    res.statusCode = 404;
+    res.end();
+  }
+});
+await new Promise((ok) => catalogServer.listen(0, "127.0.0.1", ok));
+const sources = `Acme http://127.0.0.1:${catalogServer.address().port}/index.json ${pub}`;
+
 const pyro = spawn(bin, ["serve", "--port", String(PYRO), "--no-token", "-w", ws], {
-  env: { ...process.env, HOME: join(root, "home"), PYRO_PLUGINS_DIR: plugins },
+  env: { ...process.env, HOME: join(root, "home"), PYRO_PLUGINS_DIR: plugins, PYRO_PLUGIN_SOURCES: sources },
   stdio: "inherit",
 });
 const teamServer = spawn(bin, ["serve", "--team", "--port", String(TEAM), "--data", join(root, "team"), "--signup", "open"], {
