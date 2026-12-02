@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Alert, App as AntApp, Button, Dropdown, Table, Tag, type TableColumnsType } from "antd";
 import { Check, Download, ExternalLink, Minus, Network, Play, Square, Table2, TriangleAlert, X } from "../icons";
-import { api, type AgentRunStatus, type ErrorCount, type LiveSnapshot, type LoadRunView, type LoadTick, type RequestStat, type ThresholdResult, type ExportFormat } from "../api";
+import { NotFound } from "./NotFound";
+import { api, ApiError, type AgentRunStatus, type ErrorCount, type LiveSnapshot, type LoadRunView, type LoadTick, type RequestStat, type ThresholdResult, type ExportFormat } from "../api";
 import { subscribe } from "../events";
 import { formatMs, heatOf } from "../heat";
 import { useApp } from "../store";
@@ -70,7 +71,7 @@ export function LoadRunPage({ id }: { id: string }) {
   const qc = useQueryClient();
   const select = useApp((s) => s.select);
   const [st, setSt] = useState<State | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
   const [showTable, setShowTable] = useState(false);
   const [stopping, setStopping] = useState(false);
   // Breached thresholds stay lit until the user acknowledges them.
@@ -134,7 +135,7 @@ export function LoadRunPage({ id }: { id: string }) {
           const known = new Set(fresh.ticks.map((t) => t.elapsed));
           return { ...fresh, ticks: [...fresh.ticks, ...cur.ticks.filter((t) => !known.has(t.elapsed))].sort((a, b) => a.elapsed - b.elapsed) };
         }),
-      (e) => setError((e as Error).message),
+      (e) => setError(e as Error),
     );
     return off;
   }, [id, qc]);
@@ -155,10 +156,11 @@ export function LoadRunPage({ id }: { id: string }) {
     };
   }, [st]);
 
+  if (error instanceof ApiError && error.status === 404) return <NotFound title="This load run isn't available" back={{ label: "Reports", to: "reports" }} />;
   if (error)
     return (
       <div className="page">
-        <Alert type="error" showIcon title={error} />
+        <Alert type="error" showIcon title={error.message} />
       </div>
     );
   if (!st) return <p className="pad muted">Loading…</p>;

@@ -1,5 +1,6 @@
 // The user guide (docs/guide/*.md), bundled into the app and rendered here.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { NotFound } from "./NotFound";
 import { Input } from "antd";
 import { Marked } from "marked";
 import { useApp } from "../store";
@@ -59,6 +60,8 @@ export function DocsPage({ target }: { target: string }) {
       </div>
     );
   }
+  const pageId = target.split("#")[0];
+  if (pageId && !pages.some((p) => p.id === pageId)) return <NotFound title="There's no such docs page" back={{ label: "User guide", to: "docs" }} />;
   return <Guide target={target} />;
 }
 

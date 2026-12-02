@@ -70,6 +70,25 @@ instead. People sign in from their browsers, and workspaces hold projects with m
 - **Status bar:** whether the engine is running, its address, the workspace folder, and the
   **theme** menu (System, Light, Dark).
 
+## Sharing links
+
+Every page has its own address, shown in the browser's address bar: a request
+(`/requests/payments/orders/create`), a report (`/reports/<id>`), a load test, a page of this
+guide (`/docs/load-testing`), and so on. Copy the address to send someone straight to that page.
+**Back** and **Forward** move between the pages you opened.
+
+- On a [team server](team-server.md) the address includes the project (`/p/<project>/reports`).
+  It works for members of that project; anyone else sees *You don't have access to this
+  project*. Team pages such as **Admin** and **Account** have no project in their address.
+- A link to something that was renamed or deleted shows a page saying it doesn't exist, with a
+  way back.
+- A team server address can be bookmarked. Local `pyro serve` addresses work in the tab you
+  opened from the link it printed, and in copies of that tab; a new tab or a bookmark needs that
+  link's `?token=…` added (`/reports/<id>?token=…`), and it changes each time `pyro serve`
+  starts. Local addresses only open on the computer running Pyro.
+- Items from **History** and import results have no address of their own: they only exist in
+  the tab that opened them.
+
 ## Your first request
 
 1. In **Collections**, hover a collection and press **+**, or create a collection with the **+**

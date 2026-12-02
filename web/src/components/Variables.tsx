@@ -117,7 +117,7 @@ function VariableEditor({ scope, name }: { scope: "globals" | "environment"; nam
       setRows(env.variables ?? []);
       qc.setQueryData(fileKey, env);
       await qc.invalidateQueries({ queryKey: ["environments"] });
-      if (scope === "environment" && title.trim() !== name) select(`vars:env:${title.trim()}`);
+      if (scope === "environment" && title.trim() !== name) select(`vars:env:${title.trim()}`, { replace: true });
     },
     onError: (e) => setError((e as Error).message),
   });
@@ -135,7 +135,7 @@ function VariableEditor({ scope, name }: { scope: "globals" | "environment"; nam
         await api.deleteEnvironment(name!);
         if (active === name) setActive(null);
         await qc.invalidateQueries({ queryKey: ["environments"] });
-        select("vars:globals");
+        select("vars:globals", { replace: true });
       },
     });
 

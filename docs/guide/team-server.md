@@ -103,6 +103,8 @@ editor), then:
   first. Pick **Overwrite** to keep your version, **Load their version** to drop your edits,
   or **Keep editing**. This applies to requests, collection and folder settings,
   environments, globals and load tests. It works in local Pyro too, across browser tabs.
+- To point someone at a request, report or load test, send them the address from your browser.
+  See [Sharing links](getting-started.md#sharing-links).
 
 ## Starting a team server
 

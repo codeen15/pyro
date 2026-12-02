@@ -843,11 +843,16 @@ export const sessionToken = () => token;
 // Project API calls go to /api/v1 locally, or /api/v1/projects/<id> on a team
 // server once a project is open.
 let base = "/api/v1";
+let project: string | null = null;
 
 /** Points project API calls at a team server project. */
 export function setProject(id: string) {
+  project = id;
   base = `/api/v1/projects/${encodeURIComponent(id)}`;
 }
+
+/** The open team server project's id; null locally. */
+export const openProject = () => project;
 
 /** The project API's base path (for the event socket and raw fetches). */
 export const apiBase = () => base;

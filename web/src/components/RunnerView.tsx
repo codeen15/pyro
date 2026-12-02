@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Checkbox, InputNumber, Progress, Table, type TableColumnsType } from "antd";
 import { Check, FileUp, Minus, Play, Report, Square, X } from "../icons";
-import { api, type RunItem, type RunView as Run } from "../api";
+import { api, type RunItem, type RunView as Run, type TreeNode } from "../api";
+import { NotFound } from "./NotFound";
 import { subscribe } from "../events";
 import { formatMs, heatOf } from "../heat";
 import { useApp } from "../store";
@@ -12,6 +13,7 @@ import { TestsView } from "./ResponseView";
 /** Runs a collection or folder and shows results live. */
 export function RunnerView({ path }: { path: string }) {
   const qc = useQueryClient();
+  const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const environment = useApp((s) => s.environment);
   const select = useApp((s) => s.select);
   const [iterations, setIterations] = useState(1);
@@ -81,6 +83,8 @@ export function RunnerView({ path }: { path: string }) {
   const running = run?.status === "running";
   const stats = useMemo(() => tally(run?.results ?? []), [run]);
   const pct = !run ? 0 : run.status !== "running" ? 100 : run.total > 0 ? Math.min(100, (run.done / run.total) * 100) : 0;
+
+  if (ws.data && !hasNode(ws.data.collections, path)) return <NotFound title="This collection doesn't exist" back={{ label: "Home", to: null }} />;
 
   return (
     <div className="page runner">
@@ -378,4 +382,9 @@ function parseCSV(s: string): string[][] {
   row.push(field);
   rows.push(row);
   return rows.filter((r) => r.some((f) => f !== ""));
+}
+
+/** Whether the tree has a collection or folder at path. */
+function hasNode(nodes: TreeNode[], path: string): boolean {
+  return nodes.some((n) => (n.path === path && n.type !== "request") || (n.children !== undefined && hasNode(n.children, path)));
 }

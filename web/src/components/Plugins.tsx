@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Checkbox, Empty, Input, Select, Switch, Tag } from "antd";
 import { FileUp, Plus, Puzzle, ShieldAlert, ShieldCheck, Trash2, TriangleAlert, Upload } from "../icons";
+import { NotFound } from "./NotFound";
 import { api, signerChanged, signerLabel, type InstalledPlugin, type Kind, type PluginField, type PluginInfo, type PluginProvide } from "../api";
 import { useApp } from "../store";
 import { SignerBadge } from "./SignerBadge";
@@ -193,17 +194,12 @@ export function PluginPage({ name }: { name: string }) {
     mutationFn: () => api.removePlugin(name),
     onSuccess: () => {
       refresh();
-      select(null);
+      select(null, { replace: true });
     },
   });
 
   if (q.isPending) return <p className="pad muted">Loading…</p>;
-  if (!p)
-    return (
-      <div className="page">
-        <Empty className="plugin-missing" description="This plugin isn't installed." />
-      </div>
-    );
+  if (!p) return <NotFound title={`No plugin called ${name} is installed`} back={{ label: "Install a plugin", to: "plugins:install" }} />;
   const st = pluginStatus(p);
   const net = p.capabilities?.network ?? [];
   const err = approve.error || toggle.error || save.error || remove.error;

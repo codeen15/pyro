@@ -571,7 +571,7 @@ export function useDeleteNode() {
         }
         const st = useApp.getState();
         const gone = (p: string | null) => !!p && (p === node.path || p.startsWith(node.path + "/") || p.endsWith(":" + node.path) || p.includes(":" + node.path + "/"));
-        if (gone(st.selected)) st.select(null);
+        if (gone(st.selected)) st.select(null, { replace: true });
         for (const p of Object.keys(st.drafts)) if (gone(p)) st.clearDraft(p);
         qc.removeQueries({ queryKey: ["request", node.path] });
         await qc.invalidateQueries({ queryKey: ["workspace"] });

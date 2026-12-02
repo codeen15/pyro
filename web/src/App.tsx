@@ -5,6 +5,7 @@ import { BookOpen, Briefcase, ChevronDown, CircleCheck, Cookie, FileInput, MoreV
 import logo from "./assets/pyro-logo.png";
 import { api, ApiError, decodeBody, handleConflicts, type ConflictChoice, type ImportReport, type PyroResponse } from "./api";
 import { subscribe } from "./events";
+import { fromPath } from "./routes";
 import { useApp, type Theme } from "./store";
 import { Sidebar, KindBadge } from "./components/Sidebar";
 import { RequestEditor } from "./components/RequestEditor";
@@ -25,6 +26,7 @@ import { AccountPage, ProjectSwitcher, ProjectsPage, UserMenu, WorkspacePage } f
 import { useCanEdit, useTeam } from "./team";
 import { AdminPage } from "./components/Admin";
 import { ReportPage, ReportsPage } from "./components/Reports";
+import { NotFound } from "./components/NotFound";
 
 // Lists that follow other members' changes. Open editors (environment,
 // settings, load test) aren't refetched under someone's typing; their saves
@@ -100,13 +102,21 @@ function useAgentChanges() {
   );
 }
 
-/** Opens a report from its address (/reports/<id>, or /p/<project>/reports/<id>). */
-function useReportLink() {
+/** Keeps the open page and the address bar in step (see routes.ts). */
+function useAddressSync() {
   useEffect(() => {
-    const m = /^(\/p\/[^/]+)?\/reports\/([^/]+)$/.exec(window.location.pathname);
-    if (!m) return;
-    useApp.getState().select(`report:${decodeURIComponent(m[2])}`);
-    window.history.replaceState(null, "", (m[1] ?? "") || "/");
+    const apply = (initial: boolean) => {
+      const { select, selected } = useApp.getState();
+      const addr = fromPath(window.location.pathname);
+      if (!addr.known) useApp.setState({ selected: null, unknownAddress: true });
+      else if (addr.selected !== null || !initial) select(addr.selected, { fromAddress: true });
+      // A bare / or /p/<project>: reopen the remembered page, at its address.
+      else select(selected, { replace: true });
+    };
+    apply(true);
+    const onPop = () => apply(false);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
   }, []);
 }
 
@@ -114,12 +124,13 @@ export function App() {
   useCollaboration();
   usePluginChanges();
   useAgentChanges();
-  useReportLink();
+  useAddressSync();
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 10_000 });
   const ws = useQuery({ queryKey: ["workspace"], queryFn: api.workspace });
   const selected = useApp((s) => s.selected);
   const report = useApp((s) => s.report);
   const setReport = useApp((s) => s.setReport);
+  const unknownAddress = useApp((s) => s.unknownAddress);
 
   const unauthorized = ws.error instanceof ApiError && ws.error.status === 401;
   const teamMode = useTeam((s) => s.me !== null);
@@ -135,8 +146,12 @@ export function App() {
           </Blocker>
         ) : ws.error ? (
           <Blocker title="Couldn't load the workspace">{ws.error.message}</Blocker>
+        ) : unknownAddress ? (
+          <NotFound title="This page doesn't exist" back={{ label: "Home", to: null }} />
         ) : report ? (
           <ImportResult report={report.data} mode={report.mode} onClose={() => setReport(null)} />
+        ) : selected?.startsWith("vars:") && selected !== "vars:globals" && !selected.startsWith("vars:env:") ? (
+          <NotFound title="This page doesn't exist" back={{ label: "Home", to: null }} />
         ) : selected?.startsWith("vars:") ? (
           <VariablesPage target={selected.slice(5)} />
         ) : selected?.startsWith("settings:") ? (

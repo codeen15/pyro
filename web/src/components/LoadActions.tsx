@@ -41,7 +41,8 @@ export function useLoadTestActions() {
       const src = await api.loadTest(naming.name);
       const next = await uniqueName(slugify(title), naming.mode === "rename" ? naming.name : undefined);
       await api.saveLoadTest(next, retitle(src.yaml ?? "", title));
-      select(`load:${next}`);
+      // A rename replaces the old address, so Back doesn't reopen the old name.
+      select(`load:${next}`, { replace: naming.mode === "rename" });
       setNaming(null);
       if (naming.mode === "rename" && next !== naming.name) {
         await api.deleteLoadTest(naming.name);
@@ -71,7 +72,7 @@ export function useLoadTestActions() {
           message.error((e as Error).message);
           throw e;
         }
-        if (useApp.getState().selected === `load:${name}`) select(null);
+        if (useApp.getState().selected === `load:${name}`) select(null, { replace: true });
         forget(name);
         await qc.invalidateQueries({ queryKey: ["loadtests"] });
         message.success(`Deleted ${title}`);

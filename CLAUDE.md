@@ -29,7 +29,7 @@ engine and serves a React web UI on localhost. **Current phase: 18 (plugin shari
   project folders live in `<data>/projects/<id>/`.
   Load agents: the registry (`agents.go`, `agents_store.go`, token encryption in `agentcrypto.go`) with a 15 s status prober and `/agent/v1/connect`; admin API in `admin_agents.go`.
 - `internal/version`: build metadata (set via ldflags)
-- `web/`: React + TS + Vite UI; `web/embed.go` embeds `web/dist`
+- `web/`: React + TS + Vite UI; `web/embed.go` embeds `web/dist`; `web/src/routes.ts` maps the open page (`useApp().selected`) to and from the URL
 - `plugins/sdk/go`: Go plugin SDK (separate module); `plugins/examples/{tcp,hmac}`: example Go plugins (separate modules); `plugins/examples/redis-js`: a JavaScript example (no build);
   `plugins/runtime/js`: the JS plugin runtime (goja on wasip1, separate module; `make jsrt` builds the committed `pkg/engine/plugin/jsrt.wasm.gz`, CI checks it is current; its go.mod pins the Go version for a deterministic build, so bump it with the root go.mod)
 - `docs/`: design docs (index below)
