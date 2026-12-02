@@ -10,7 +10,7 @@ const topbar = (page: import("@playwright/test").Page) => page.locator(".topbar"
 test("opening a page changes the address", async ({ page }) => {
   await page.goto("/");
   await page.waitForSelector(".tree");
-  await page.getByRole("button", { name: "GET List items", exact: true }).click();
+  await page.getByRole("link", { name: "GET List items", exact: true }).click();
   await expect(page).toHaveURL(/\/requests\/.+/);
   await topbar(page).getByRole("button", { name: "Reports", exact: true }).click();
   await expect(page).toHaveURL(/\/reports$/);
@@ -34,7 +34,7 @@ test("back and forward move between pages", async ({ page }) => {
   await topbar(page).getByRole("button", { name: "Reports", exact: true }).click();
   await topbar(page).getByRole("button", { name: "Reports", exact: true }).click(); // no second entry
   await expect(page).toHaveURL(/\/reports$/);
-  await page.getByRole("button", { name: "GET List items", exact: true }).click();
+  await page.getByRole("link", { name: "GET List items", exact: true }).click();
   await expect(page).toHaveURL(/\/requests\/.+/);
 
   await page.goBack();
@@ -114,4 +114,32 @@ test("back after renaming or deleting doesn't reopen what's gone", async ({ page
 test("an unknown variables address says so", async ({ page }) => {
   await page.goto("/variables/nothing");
   await expect(page.locator(".ant-result").getByText("This page doesn't exist", { exact: true })).toBeVisible();
+});
+
+test("sidebar rows are links: copy, open in a new tab, or click to open here", async ({ page, context, request }) => {
+  const plan = `name: Row link\nscenarios:\n  s:\n    executor: constant-vus\n    vus: 1\n    duration: 1s\n    flow: [ { think: 10ms } ]\n`;
+  expect((await request.put(`${API}/loadtests/row-link`, { data: { yaml: plan } })).status()).toBe(200);
+  await page.goto("/");
+  await page.waitForSelector(".tree");
+
+  const row = page.getByRole("link", { name: "GET List items", exact: true });
+  await expect(row).toHaveAttribute("href", /^\/requests\/.+/);
+
+  // A plain click opens the page in this tab without reloading the app.
+  await page.evaluate(() => ((window as unknown as { stay: boolean }).stay = true));
+  await row.click();
+  await expect(page).toHaveURL(/\/requests\/.+/);
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { stay?: boolean }).stay)).toBe(true);
+
+  // Ctrl/Cmd-click leaves it to the browser: a new tab at the row's address.
+  const href = await row.getAttribute("href");
+  const [tab] = await Promise.all([context.waitForEvent("page"), row.click({ modifiers: ["ControlOrMeta"] })]);
+  await tab.waitForLoadState();
+  expect(new URL(tab.url()).pathname).toBe(href);
+  await tab.close();
+
+  // Load tests in the Load tab too.
+  await page.getByRole("tab", { name: "Load" }).click();
+  await expect(page.locator(".rail").getByRole("link", { name: "Row link" })).toHaveAttribute("href", "/load-tests/row-link");
 });

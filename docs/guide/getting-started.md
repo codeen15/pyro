@@ -75,6 +75,8 @@ instead. People sign in from their browsers, and workspaces hold projects with m
 Every page has its own address, shown in the browser's address bar: a request
 (`/requests/payments/orders/create`), a report (`/reports/<id>`), a load test, a page of this
 guide (`/docs/load-testing`), and so on. Copy the address to send someone straight to that page.
+Requests, load tests and plugins in the sidebar are links too: right-click one to copy its
+address, or Ctrl-click (Cmd-click on a Mac) or middle-click to open it in a new tab.
 **Back** and **Forward** move between the pages you opened.
 
 - On a [team server](team-server.md) the address includes the project (`/p/<project>/reports`).

@@ -6,7 +6,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("send a request and see its tests pass", async ({ page }) => {
-  await page.getByRole("button", { name: "GET List items", exact: true }).click();
+  await page.getByRole("link", { name: "GET List items", exact: true }).click();
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.locator(".response")).toContainText("200");
   await expect(page.locator(".response")).toContainText('"page"');
@@ -15,7 +15,7 @@ test("send a request and see its tests pass", async ({ page }) => {
 });
 
 test("pre and post processors and think time", async ({ page }) => {
-  await page.getByRole("button", { name: "GET List items", exact: true }).click();
+  await page.getByRole("link", { name: "GET List items", exact: true }).click();
 
   // Pre: a variable used by the query string, and a think time for load tests.
   await page.getByRole("tab", { name: /Pre-processors/ }).click();
@@ -98,7 +98,7 @@ test("paste a cURL command into an existing collection", async ({ page }) => {
   await page.getByRole("button", { name: "Import", exact: true }).last().click();
   await expect(page.getByRole("heading", { name: "Added 1 request to shop" })).toBeVisible();
   await page.getByRole("button", { name: "Done" }).click();
-  await page.getByRole("button", { name: "POST POST 127.0.0.1:7891/orders", exact: true }).click();
+  await page.getByRole("link", { name: "POST POST 127.0.0.1:7891/orders", exact: true }).click();
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.locator(".response")).toContainText("201");
 });
@@ -176,7 +176,7 @@ test("edit globals and environments with current values", async ({ page }) => {
 });
 
 test("OAuth 2.0: client credentials and authorization code with PKCE", async ({ page }) => {
-  await page.getByRole("button", { name: "GET Who am I", exact: true }).click();
+  await page.getByRole("link", { name: "GET Who am I", exact: true }).click();
   await page.getByRole("tab", { name: "Auth" }).click();
   await pickOption(page, page.locator("#auth-type"), "OAuth 2.0");
   await pickOption(page, page.getByLabel("Grant type"), "Client credentials");
@@ -200,7 +200,7 @@ test("OAuth 2.0: client credentials and authorization code with PKCE", async ({ 
 });
 
 test("cookies set by responses can be viewed, edited and deleted", async ({ page }) => {
-  await page.getByRole("button", { name: "POST Log in", exact: true }).click();
+  await page.getByRole("link", { name: "POST Log in", exact: true }).click();
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.locator(".response")).toContainText("200");
   await page.getByRole("button", { name: "Manage cookies" }).click();
@@ -217,7 +217,7 @@ test("cookies set by responses can be viewed, edited and deleted", async ({ page
 });
 
 test("save a response as an example", async ({ page }) => {
-  await page.getByRole("button", { name: "POST Create order", exact: true }).click();
+  await page.getByRole("link", { name: "POST Create order", exact: true }).click();
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.locator(".response")).toContainText("201");
   await page.getByRole("button", { name: "Save as example" }).click();
@@ -375,7 +375,7 @@ test("rename, duplicate and delete a load test", async ({ page }) => {
 });
 
 test("variables are coloured and editable from a hover card", async ({ page }) => {
-  await page.getByRole("button", { name: "GET List items", exact: true }).click();
+  await page.getByRole("link", { name: "GET List items", exact: true }).click();
   await page.getByLabel("URL").fill("{{base}}/items/{{color}}");
   await expect(page.locator(".var-token.is-defined[data-var=base]")).toBeVisible();
   await expect(page.locator(".var-token.is-missing[data-var=color]")).toBeVisible();
@@ -494,7 +494,7 @@ test("the user guide opens from the top bar, links between pages and searches", 
 
 test("JSON tree, variable cards in params, current values from a request, long names", async ({ page, request }) => {
   // A response body is a collapsible tree.
-  await page.getByRole("button", { name: "GET List items", exact: true }).click();
+  await page.getByRole("link", { name: "GET List items", exact: true }).click();
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.locator(".json-tree")).toBeVisible();
   await page.getByRole("button", { name: "Collapse object query" }).click();
@@ -528,7 +528,7 @@ test("JSON tree, variable cards in params, current values from a request, long n
   const col = await (await request.get("/api/v1/collections/shop")).json();
   col.variables.push({ key: "orderId", value: "none" });
   await request.put("/api/v1/collections/shop", { data: col });
-  await page.getByRole("button", { name: "POST Create order", exact: true }).click();
+  await page.getByRole("link", { name: "POST Create order", exact: true }).click();
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.locator(".response")).toContainText("201");
   const shop = page.locator(".row-wrap", { hasText: "Shop" }).first();
@@ -550,18 +550,18 @@ test("JSON tree, variable cards in params, current values from a request, long n
 
 test("socket steps: open a named connection, use an HTTP response in a message, wait, ping, close", async ({ page }) => {
   // Connect: the console opens the "chat" connection.
-  await page.getByRole("button", { name: "WS Open chat", exact: true }).click();
+  await page.getByRole("link", { name: "WS Open chat", exact: true }).click();
   await expect(page.getByLabel("Connection name")).toHaveValue("chat");
   await page.getByRole("button", { name: "Connect", exact: true }).first().click();
   await expect(page.locator(".conn-label")).toHaveText("Connected");
 
   // An HTTP request in between extracts {{orderId}}.
-  await page.getByRole("button", { name: "POST Make order", exact: true }).click();
+  await page.getByRole("link", { name: "POST Make order", exact: true }).click();
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.locator(".response")).toContainText("201");
 
   // The send step uses it in its message and waits for the welcome.
-  await page.getByRole("button", { name: "SEND Join with order", exact: true }).click();
+  await page.getByRole("link", { name: "SEND Join with order", exact: true }).click();
   await expect(page.locator(".conn-hint")).toContainText("chat is open.");
   await page.getByRole("tab", { name: /Wait/ }).click();
   await expect(page.getByLabel("JSONPath")).toHaveValue("$.type");
@@ -574,7 +574,7 @@ test("socket steps: open a named connection, use an HTTP response in a message, 
   await expect(result.locator(".msg")).toHaveCount(2);
 
   // The console stayed connected and shows both messages.
-  await page.getByRole("button", { name: "WS Open chat", exact: true }).click();
+  await page.getByRole("link", { name: "WS Open chat", exact: true }).click();
   await expect(page.locator(".conn-label")).toHaveText("Connected");
   await expect(page.locator(".timeline .msg-data")).toContainText(['{"type":"join","token":"ord_1"}', '{"type":"welcome","token":"ord_1"}']);
 
@@ -595,10 +595,10 @@ test("socket steps: open a named connection, use an HTTP response in a message, 
   await expect(page.locator(".response .status-line")).toContainText("round trip");
 
   // Close ends it; the console shows it closed.
-  await page.getByRole("button", { name: "CLOSE Leave chat", exact: true }).click();
+  await page.getByRole("link", { name: "CLOSE Leave chat", exact: true }).click();
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.locator(".response .status-line")).toContainText("closed");
-  await page.getByRole("button", { name: "WS Open chat", exact: true }).click();
+  await page.getByRole("link", { name: "WS Open chat", exact: true }).click();
   await expect(page.locator(".conn-label")).toHaveText("Not connected");
 });
 
@@ -629,7 +629,7 @@ test("a JSON argument can be cleared and retyped, and the composed message saves
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "SIO Lobby", exact: true }).click();
+  await page.getByRole("link", { name: "SIO Lobby", exact: true }).click();
   await expect(page.getByLabel("Event", { exact: true })).toHaveValue("join");
   await expect(page.getByLabel("Argument 2", { exact: true })).toHaveValue('{"room": 1}');
 });

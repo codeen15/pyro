@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Checkbox, Empty, Input, Select, Switch, Tag } from "antd";
 import { FileUp, Plus, Puzzle, ShieldAlert, ShieldCheck, Trash2, TriangleAlert, Upload } from "../icons";
 import { NotFound } from "./NotFound";
+import { PageLink } from "./PageLink";
 import { api, signerChanged, signerLabel, type InstalledPlugin, type Kind, type PluginField, type PluginInfo, type PluginProvide } from "../api";
 import { useApp } from "../store";
 import { SignerBadge } from "./SignerBadge";
@@ -152,12 +153,12 @@ export function PluginsRail() {
           const st = pluginStatus(p);
           return (
             <li key={p.name}>
-              <button className={`row plugin-row ${selected === `plugin:${p.name}` ? "is-active" : ""}`} onClick={() => select(`plugin:${p.name}`)}>
+              <PageLink to={`plugin:${p.name}`} className={`row plugin-row ${selected === `plugin:${p.name}` ? "is-active" : ""}`}>
                 <Puzzle size={14} className="row-icon" />
                 <span className="row-label">{p.title || p.name}</span>
                 {st.tone !== "ok" && <TriangleAlert size={13} className={`plugin-row-status tone-${st.tone}`} aria-label={st.label} />}
                 <span className="plugin-row-version mono">{p.version}</span>
-              </button>
+              </PageLink>
             </li>
           );
         })}

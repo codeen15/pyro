@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, ArrowLeftRight, BookOpen, ChevronRight, Download, Folder, FolderOpen, FolderPlus, Gauge, Layers, MoreVertical, Play, Plus, RefreshCw, Search, Settings2, Trash2, TriangleAlert } from "../icons";
 import { PluginsRail, usePluginTypes } from "./Plugins";
 import { LoadTestMenu } from "./LoadActions";
+import { PageLink } from "./PageLink";
 import { api, saveFile, type Kind, type PyroRequest, type SocketAction, type TreeNode, type WorkspaceInfo } from "../api";
 import { formatMs, heatOf } from "../heat";
 import { useApp } from "../store";
@@ -342,10 +343,10 @@ function TreeItem({
     return (
       <li role="treeitem" aria-selected={selected === node.path}>
         <div className="row-wrap request-row">
-          <button className={`row ${selected === node.path ? "is-active" : ""}`} style={{ paddingLeft: 8 + depth * 18 + 22 }} onClick={() => onSelect(node.path)}>
+          <PageLink to={node.path} className={`row ${selected === node.path ? "is-active" : ""}`} style={{ paddingLeft: 8 + depth * 18 + 22 }}>
             <KindBadge kind={node.kind} method={node.method} />
             <RowLabel text={node.name} />
-          </button>
+          </PageLink>
           <span className="row-actions">
             <NodeMenu node={node} onNewFolder={onNewFolder} onTransfer={onTransfer} />
           </span>
@@ -487,11 +488,11 @@ function LoadTests() {
         </Button>
       </div>
       {running && (
-        <button className={`hist-row running-row ${selected === `loadrun:${running.id}` ? "is-active" : ""}`} onClick={() => select(`loadrun:${running.id}`)}>
+        <PageLink to={`loadrun:${running.id}`} className={`hist-row running-row ${selected === `loadrun:${running.id}` ? "is-active" : ""}`}>
           <Activity size={13} className="live-icon" />
           <span className="row-label">{running.name || running.test}</span>
           <span className="hist-meta">running now · open dashboard</span>
-        </button>
+        </PageLink>
       )}
       {tests.isPending && <TreeSkeleton />}
       {tests.data?.length === 0 && (
@@ -508,11 +509,11 @@ function LoadTests() {
         {tests.data?.map((t) => (
           <li key={t.name}>
             <div className="row-wrap request-row">
-              <button className={`row ${selected === `load:${t.name}` ? "is-active" : ""}`} onClick={() => select(`load:${t.name}`)}>
+              <PageLink to={`load:${t.name}`} className={`row ${selected === `load:${t.name}` ? "is-active" : ""}`}>
                 <Gauge size={14} className="row-icon" />
                 <span className="row-label">{t.title || t.name}</span>
                 {t.error && <TriangleAlert size={13} className="row-warn" aria-label="Invalid plan" />}
-              </button>
+              </PageLink>
               <span className="row-actions">
                 <LoadTestMenu name={t.name} title={t.title || t.name} inRail />
               </span>

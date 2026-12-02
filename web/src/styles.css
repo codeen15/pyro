@@ -608,6 +608,16 @@ input[type="checkbox"] {
 .row.collection {
   font-weight: 600;
 }
+/* Rows that open a page are links (copy, open in a new tab); keep them
+   looking like the button rows. */
+a.row,
+a.hist-row {
+  text-decoration: none;
+}
+a.row:not(.is-active):hover,
+a.hist-row:hover {
+  color: var(--text);
+}
 
 .row-label {
   overflow: hidden;
